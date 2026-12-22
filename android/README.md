@@ -2,7 +2,11 @@
 
 ## Study by board texture
 
-Version 5 includes **all 70 heads-up tournament packs**, the wider button-versus-big-blind library and a separate three-player study. All work offline from first use. The app opens saved frequencies by texture without running a fresh solve.
+Version 6 includes **all 70 heads-up tournament packs**, the wider button-versus-big-blind library and a separate three-player study. All work offline from first use. The app opens saved frequencies by texture without running a fresh solve.
+
+**Online practice lookup** is optional. During a heads-up chip EV drill in the coach, the phone can fetch a matching decision table in the background. Offline results remain available immediately. The first [GitHub catalogue](packs/online/README.md) has 192 pages across five models. A first request depends on the connection. The app verifies downloaded pages and caches up to 12 MiB. GitHub sees the requested file names, which can identify the study. The exact cards and hand group stay on the phone. This feature works in the practice simulator only.
+
+**Expanded strategies · Bets & raises** opens a separate library with 72 example pages across 12 scenarios. Choose the situation, street, texture, acting player and prior actions. Compare bets of 33%, 50%, 75% and 125% of the pot and one raise to 2.5 times the bet. The available stack caps each action. Each game solves just the selected betting round with other streets checked through. Use **Import strategy ZIP** to load a locally exported scenario. These larger files have a separate format and are outside the online lookup.
 
 Tap **Positions & board textures**. Use **Open** for the initial raiser and **Call** or **3-bet** for the responding player. Choose a starting stack, street, earlier bets and the seat making the current decision. Tap the mint texture name to browse by board height, pairing, suits and connectedness. On the turn and river, the second line describes what the new card changed. Compare the full range with groups such as top pair, overpairs and flush draws. The percentages on each row show the action mix.
 
@@ -94,6 +98,19 @@ The heads-up comparison needs the raw results from the earlier catalogue build i
 For heads-up play, Rust supplies the actual legal holdings and weights. OpenCL runs alternating discounted CFR over all legal turns and rivers. GTOpen imports the average strategies, rebuilds the tree and measures both best responses on CPU, with no suit shortcuts. Only results at or below 1% of pot enter the study data. Individual frequencies can differ from CPU runs. In a test of one board per model across all 70 models, the mean absolute difference in the first betting frequency was 0.024 percentage points. That test only measures the opening decision on the selected boards.
 
 For three players, the kernel computes exact runout equities for each compatible triple of hands and keeps folded hands as blockers. It solves the single-round flop game, then checks the mean best-response gain. The controller compares flop decisions against saved CPU examples at startup. Separate three-player turn and river games stay on CPU because some GPU frequencies diverged in testing. A device error falls back to CPU. The full desktop solver, arbitrary menus and larger multiway games are outside the scope of this accelerator.
+
+### Use the time left after the primary run
+
+Build the menu example with the same toolchain and install NumPy and PyOpenCL in the campaign environment. Start the following controller in another terminal after the primary campaign has written its plan and status files. Replace `gfx1201` with the tested OpenCL device name on your PC.
+
+```powershell
+cargo build --locked --release --target wasm32-wasip1 -p solver --no-default-features --example android_menu
+python android/tools/expand-campaign.py --work output/solve-24h --wasm target/wasm32-wasip1/release/examples --device gfx1201
+```
+
+The controller waits for all primary boards and a successful export. It keeps the original deadline, checks both STOP files and stops solving when less than 8 GiB of disk space remains. It cycles through 84 heads-up and 24 three-player models across six stack sizes. Each flop gets one sampled turn and river. It saves separate games on all three streets, filtering out results whose mean best-response gain exceeds 1% of the pot. The three-player games include a squeeze and use reduced ranges. These are study approximations.
+
+The local checkpoint is `expanded/expanded.sqlite`. After solving, `expanded/release/study-*.zip` contains one importable file per scenario with accepted pages. Nothing uploads automatically. Place an empty `STOP` file in the `expanded` folder to stop only the extension. To regenerate the small sample separately, use a fresh work directory and add `--sample android/study/expanded.zip`.
 
 ## Full solver
 

@@ -1,0 +1,255 @@
+package org.gtopen.coach;
+
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.IntConsumer;
+import org.gtopen.coach.core.*;
+import org.gtopen.coach.core.ExpandedBook.*;
+
+/** Browse a completed study one decision at a time. No solver or network access. */
+public final class ExpandedActivity extends Pane {
+    private static final int IMPORT=17;
+    // Keep lengthy ZIP checks off the UI and card-recognition threads, including across rotation.
+    private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private ExpandedBook book;
+    private Decisions decisions;
+    private int model,street=3,texture,request;
+    private String actor="", history="Start", hand="", progress, error;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        if (state!=null) {
+            model=state.getInt("model"); street=state.getInt("street"); texture=state.getInt("texture");
+            actor=state.getString("actor",""); history=state.getString("history","Start"); hand=state.getString("hand","");
+        }
+        open(null);
+    }
+    @Override protected void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("model",model); state.putInt("street",street); state.putInt("texture",texture);
+        state.putString("actor",actor); state.putString("history",history); state.putString("hand",hand);
+    }
+    @Override protected void onDestroy() {
+        request++;
+        release(book);
+        super.onDestroy();
+    }
+    private static void release(ExpandedBook old) {
+        if (old!=null) IO.execute(()->{ try { old.close(); } catch (IOException ignored) {} });
+    }
+    @Override public void advice() {}
+
+    private void picker() {
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent,IMPORT);
+    }
+    @Override protected void onActivityResult(int code,int result,Intent intent) {
+        super.onActivityResult(code,result,intent);
+        if (code==IMPORT && result==RESULT_OK && intent!=null && intent.getData()!=null) open(intent.getData());
+    }
+    private void open(Uri uri) {
+        int token=++request;
+        progress=uri==null ? "Opening offline study…" : "Copying your ZIP…";
+        error=null;
+        changed();
+        IO.execute(()->{
+            try {
+                ExpandedBook loaded;
+                if (uri==null) {
+                    loaded=ExpandedBook.open(getFilesDir(),()->getAssets().open("expanded.zip"));
+                } else {
+                    try (InputStream in=getContentResolver().openInputStream(uri)) {
+                        loaded=ExpandedBook.install(getFilesDir(),in,(count,total)->session.main.post(()->{
+                            if (token==request) {
+                                progress="Checking strategy pages  ·  "+count+" / "+total;
+                                changed();
+                            }
+                        }));
+                    }
+                }
+                session.main.post(()->{
+                    if (token!=request) { release(loaded); return; }
+                    release(book);
+                    book=loaded;
+                    if (uri!=null || model>=book.models.size()) {
+                        model=texture=0; street=3; actor=hand=""; history="Start";
+                    }
+                    progress=null;
+                    select(street,texture);
+                });
+            } catch (IOException | RuntimeException e) {
+                session.main.post(()->{
+                    if (token!=request) return;
+                    progress=null;
+                    error=uri==null ? "The included examples couldn't be opened." :
+                            "Couldn’t import this file. Choose an expanded strategy ZIP up to 512 MiB. Your previous library is unchanged.";
+                    changed();
+                });
+            }
+        });
+    }
+    private Model scenario() { return book.models.get(model); }
+    private List<Page> pages() { return scenario().pages(street); }
+    private void select(int n,int index) {
+        street=n;
+        if (pages().isEmpty()) {
+            for (int i=3;i<=5;i++) if (!scenario().pages(i).isEmpty()) { street=i; break; }
+        }
+        texture=Math.floorMod(index,pages().size());
+        int token=++request;
+        ExpandedBook library=book;
+        Page page=pages().get(texture);
+        error=null;
+        decisions=null;
+        changed();
+        scroll.scrollTo(0,0);
+        IO.execute(()->{
+            try {
+                Decisions data=library.read(page);
+                session.main.post(()->{
+                    if (request==token) { decisions=data; changed(); }
+                });
+            } catch (IOException | RuntimeException e) {
+                session.main.post(()->{
+                    if (request==token) { error="Unable to read this decision page."; changed(); }
+                });
+            }
+        });
+    }
+    private void explain() {
+        new AlertDialog.Builder(this).setTitle("Solve details")
+                .setMessage("The selected betting round is solved with fixed example ranges and at most one raise. Other streets check through. This study uses chip EV without ICM.\n\n"+
+                        "Each mix describes a board texture after the actions shown. Compare the whole range with a hand group. Kickers and blockers can change play on a specific board. Max gap describes the source solves, before grouping.\n\n"+
+                        "Import strategy ZIP opens a local file up to 512 MiB. The app verifies every page before replacing the previous import. The library stays private on this device.")
+                .setPositiveButton("OK",null).show();
+    }
+    private void choices(String title,String[] options,IntConsumer pick) {
+        new AlertDialog.Builder(this).setTitle(title).setItems(options,(dialog,i)->pick.accept(i)).show();
+    }
+    private void chooser(LinearLayout parent,String title,String selected,Runnable open) {
+        text(parent,title,12,DIM,true);
+        space(parent,5);
+        button(group(parent,true,0),selected+"  ▾",false,open);
+        space(parent,12);
+    }
+    private void navigation(LinearLayout controls) {
+        text(controls,(book.imported?"Imported library":"Included examples")+"  ·  "+book.pages+" pages",13,MINT,true);
+        space(controls,12);
+        chooser(controls,"Scenario",scenario().title,()->{
+            String[] options=new String[book.models.size()];
+            for (int i=0;i<options.length;i++) options[i]=book.models.get(i).title;
+            choices("Scenario",options,i->{model=i;select(street,0);});
+        });
+        LinearLayout streets=group(controls,true,0);
+        for (int n:new int[]{3,4,5}) if (!scenario().pages(n).isEmpty())
+            button(streets,Cards.street(n+2),n==street,()->select(n,0));
+        space(controls,12);
+        Page page=pages().get(texture);
+        chooser(controls,"Board texture",page.texture,()->{
+            List<Page> list=pages();
+            String[] options=new String[list.size()];
+            for (int i=0;i<options.length;i++) options[i]=list.get(i).texture;
+            choices("Board texture",options,i->select(street,i));
+        });
+        if (pages().size()>1) {
+            LinearLayout nav=group(controls,true,0);
+            button(nav,"Previous",false,()->select(street,texture-1));
+            button(nav,"Next   "+(texture+1)+" / "+pages().size(),false,()->select(street,texture+1));
+            space(controls,12);
+        }
+        LinearLayout info=group(controls,false,FELT);
+        text(info,"Example  ·  "+page.board,17,INK,true);
+        space(info,6);
+        text(info,page.count+(page.count==1?" board":" boards")+"   ·   Max gap "+
+                String.format(Locale.US,"%.3f",page.gap)+"% of pot",13,MINT,false);
+        space(controls,12);
+    }
+    private void mix(LinearLayout parent,Decision d,String holding) {
+        boolean range=holding.equals("*");
+        LinearLayout box=group(parent,false,range?SURFACE:FELT);
+        text(box,range?"Whole range":holding,16,range?INK:MINT,true);
+        int[] values=d.mixes.get(holding);
+        for (int i=0;i<values.length;i++) {
+            int value=values[i];
+            space(box,10);
+            LinearLayout line=group(box,true,0);
+            stretch(text(line,d.actions[i],14,INK,false));
+            text(line,(value/10)+"."+(value%10)+"%",14,MINT,true);
+            space(box,4);
+            LinearLayout bar=group(box,true,0);
+            bar.setBackground(shape(RAISED,4));
+            bar.setWeightSum(1000);
+            bar.setMinimumHeight(dp(6));
+            if (value>0) {
+                View fill=new View(this);
+                fill.setBackground(shape(MINT,4));
+                bar.addView(fill,new LinearLayout.LayoutParams(0,dp(6),value));
+            }
+        }
+        space(parent,14);
+    }
+    private void results(LinearLayout panel) {
+        Map<String,Map<String,Decision>> seats=decisions.seats;
+        if (!seats.containsKey(actor)) actor=seats.keySet().iterator().next();
+        String[] actors=seats.keySet().toArray(new String[0]);
+        if (actors.length<=4) {
+            text(panel,"Acting player",12,DIM,true);
+            space(panel,5);
+            LinearLayout row=group(panel,true,0);
+            for (String name:actors) button(row,name,name.equals(actor),()->{actor=name;changed();});
+            space(panel,12);
+        } else chooser(panel,"Acting player",actor,()->choices("Acting player",actors,i->{actor=actors[i];changed();}));
+        Map<String,Decision> lines=seats.get(actor);
+        if (!lines.containsKey(history)) history=lines.containsKey("Start")?"Start":lines.keySet().iterator().next();
+        String[] actions=lines.keySet().toArray(new String[0]);
+        chooser(panel,"Previous actions",history,()->choices("Previous actions",actions,i->{history=actions[i];changed();}));
+        Decision d=lines.get(history);
+        text(panel,actor+" to act  ·  "+Spot.bb(d.pot)+" BB pot",17,INK,true);
+        space(panel,10);
+        mix(panel,d,"*");
+        List<String> hands=new ArrayList<>(d.mixes.keySet());
+        hands.remove("*");
+        if (hands.isEmpty()) {
+            text(panel,"Only the whole range is saved for this decision.",13,DIM,false);
+            return;
+        }
+        if (!hands.contains(hand)) hand=hands.get(0);
+        chooser(panel,"Compare a hand group",hand,()->choices("Hand group",hands.toArray(new String[0]),
+                i->{hand=hands.get(i);changed();}));
+        mix(panel,d,hand);
+    }
+    @Override public void changed() {
+        heading("Expanded strategies","CHIP EV");
+        if (progress!=null) {
+            text(body,progress,15,MINT,true);
+            return;
+        }
+        if (error!=null) { text(body,error,14,GOLD,false); space(body,12); }
+        LinearLayout controls=body, results=body;
+        if (book!=null && getResources().getConfiguration().screenWidthDp>=600) {
+            LinearLayout pair=group(body,true,0);
+            pair.setGravity(Gravity.TOP);
+            controls=group(pair,false,0); stretch(controls);
+            space(pair,12);
+            results=group(pair,false,0); stretch(results);
+        }
+        if (book!=null) navigation(controls);
+        text(controls,"One betting round  ·  Other streets check through\nFixed ranges  ·  At most one raise  ·  No ICM",13,DIM,false);
+        space(controls,10);
+        button(group(controls,true,0),"Import strategy ZIP",false,this::picker);
+        space(controls,6);
+        LinearLayout footer=group(controls,true,0);
+        button(footer,"Back to coach",false,this::finish);
+        button(footer,"Solve details",false,this::explain);
+        space(controls,14);
+        if (decisions!=null) results(results);
+        else if (book!=null && error==null) text(results,"Reading decisions…",14,DIM,false);
+    }
+}

@@ -14,6 +14,13 @@ public final class Session extends Application {
     final Handler main=new Handler(Looper.getMainLooper());
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final ExecutorService network=Executors.newSingleThreadExecutor();
+    private final ExecutorService studies=Executors.newSingleThreadExecutor();
+    private Future<?> fetching;
+    private RemoteStudies remote;
+    boolean online, onlineMatch;
+    String onlineStatus;
+    private TextureBook onlinePage;
+    private String onlineKey;
     PackStore packs;
     String transfer, updateMessage;
     private List<String> pending=Collections.emptyList();
@@ -127,8 +134,56 @@ public final class Session extends Application {
     int bookDecision() { return drill==null?TextureBook.BTN_CHECKED:drill.decision(); }
     Scenario game() { return training==null ? new Scenario(Scenario.BTN,Scenario.BB,depth,false) : training; }
 
+    void setOnline(boolean enabled) {
+        if (online==enabled) return;
+        online=enabled;
+        getSharedPreferences("study",MODE_PRIVATE).edit().putBoolean("online",enabled).apply();
+        calculate();
+        refresh();
+    }
+    TextureBook onlineBook(Scenario game,int n,int path,int role) {
+        return onlineMatch && game.supports(n,path,role) && RemoteStudies.key(game,n,path,role).equals(onlineKey)
+                ? onlinePage : null;
+    }
+    private void clearOnline() {
+        if (fetching!=null) fetching.cancel(true);
+        onlineMatch=false;
+        onlinePage=null;
+        onlineKey=null;
+        onlineStatus=null;
+    }
+    private void fetch(int generation,Scenario game,int path,int role,Spot input) {
+        onlineStatus="Checking for a matching study…";
+        fetching=studies.submit(()->{
+            try {
+                RemoteStudies.Result hit=remote.find(game,path,role,input.cards);
+                main.post(()->{
+                    if (request!=generation || !online || seen!=input) return;
+                    if (hit!=null && hit.group!=null) {
+                        onlineStatus=hit.cached?"Cached study · "+game.model():"Online study · "+game.model();
+                        onlinePage=hit.page;
+                        onlineKey=RemoteStudies.key(game,input.cards.length-2,path,role);
+                        onlineMatch=true;
+                        saved=hit.group;
+                        result=null;
+                        error=null;
+                    } else onlineStatus="No matching online study · using local analysis";
+                    notifyResult();
+                });
+            } catch (IOException | SecurityException e) {
+                main.post(()->{
+                    if (request!=generation || !online || seen!=input) return;
+                    onlineStatus="Online study unavailable · using local analysis";
+                    notifyResult();
+                });
+            }
+        });
+    }
+
     @Override public void onCreate() {
         super.onCreate();
+        online=getSharedPreferences("study",MODE_PRIVATE).getBoolean("online",false);
+        remote=new RemoteStudies(new File(getCacheDir(),"decision-pages-v1"));
         packs=PackStore.withCompactAssets(new File(getFilesDir(),"packs-v1"),
                 name->getAssets().open("packs/"+name));
         deal();
@@ -184,6 +239,7 @@ public final class Session extends Application {
     }
     void show(Spot s) {
         if (thinking!=null) thinking.cancel(true);
+        clearOnline();
         request++;
         saved=null;
         estimate=false;
@@ -209,18 +265,20 @@ public final class Session extends Application {
     }
     void calculate() {
         if (thinking!=null) thinking.cancel(true);
+        clearOnline();
         int generation=++request;
         result=null;
         saved=null;
         error=null;
-        notifyResult();
-        if (seen==null) return;
+        if (seen==null) {notifyResult(); return;}
         Spot input=seen;
         Strategy.Range model=range;
         boolean practice=!replaying();
         int path=line(), role=bookDecision();
         Scenario game=game();
         boolean lookup=!estimate && path>=0 && game.supports(input.cards.length-2,path,role);
+        if (online && practice && lookup && !bubble) fetch(generation,game,path,role,input);
+        notifyResult();
         Bubble icm=practice && bubble ? new Bubble(input,depth) : null;
         thinking=worker.submit(()->{
             try {
@@ -228,7 +286,7 @@ public final class Session extends Application {
                     TextureBook.Group group=book(game,input.cards.length-2,path,role).find(input.cards);
                     if (group!=null && group.mixes.containsKey(Texture.holding(input.cards))) {
                         main.post(()->{
-                            if (request==generation) { saved=group; notifyResult(); }
+                            if (request==generation && !onlineMatch) { saved=group; notifyResult(); }
                         });
                         return;
                     }
@@ -237,11 +295,11 @@ public final class Session extends Application {
                 if (engine==null) engine=new Strategy(getAssets().open("runtime/cache/preflop_eq169.bin"));
                 Strategy.Result r=engine.advise(input,model,practice,icm);
                 main.post(()->{
-                    if (request==generation) { result=r; notifyResult(); }
+                    if (request==generation && !onlineMatch) { result=r; notifyResult(); }
                 });
             } catch (IOException e) {
                 main.post(()->{
-                    if (request==generation) { error="Study data unavailable. Reinstall the complete APK."; notifyResult(); }
+                    if (request==generation && !onlineMatch) { error="Study data unavailable. Reinstall the complete APK."; notifyResult(); }
                 });
             }
         });

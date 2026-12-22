@@ -1,10 +1,13 @@
 // The only bet is on the selected street. All later cards are checked down.
 // Equities are conditional on the six unexposed cards, even after a fold.
 // Compute each triple once and reuse across DCFR iterations and best responses.
+#ifndef THREE_STRIDE
+#define THREE_STRIDE 64
+#endif
 __kernel void equities(__global const ulong *hands, __global const uint *rank,
                        int nb, int n1, int n2, __global float8 *equity) {
     int k=get_global_id(0);
-    int a=k/(n1*n2), b=64+(k/n2)%n1, c=128+k%n2;
+    int a=k/(n1*n2), b=THREE_STRIDE+(k/n2)%n1, c=2*THREE_STRIDE+k%n2;
     ulong x=hands[a], y=hands[b], z=hands[c];
     if ((x&y)|((x|y)&z)) { equity[k]=(float8)(0); return; }
     int8 sum=(int8)(0);

@@ -42,6 +42,9 @@ public final class CoachActivity extends Pane {
         button(group(controls,true,0),"Three-player pots  ·  BTN vs SB vs BB",false,
                 ()->startActivity(new Intent(this,ThreeActivity.class)));
         space(controls,8);
+        button(group(controls,true,0),"Expanded strategies  ·  Bets & raises",false,
+                ()->startActivity(new Intent(this,ExpandedActivity.class)));
+        space(controls,8);
         LinearLayout solver=group(controls,true,0);
         button(solver,"Open GTOpen solver",true,()->startActivity(new Intent(this,SolverActivity.class)));
         if (!session.replaying() && session.spot.cards.length>=5 && session.ending()==null) {
@@ -73,6 +76,11 @@ public final class CoachActivity extends Pane {
         space(controls,6);
         button(group(controls,true,0),session.updateButton(),false,session::updates);
         if (session.updateMessage!=null) text(controls,session.updateMessage,13,DIM,false);
+        if (!session.replaying()) {
+            space(controls,8);
+            button(group(controls,true,0),"Online practice lookup  ·  "+(session.online?"On":"Off"),
+                    session.online,this::onlineLookup);
+        }
         space(controls,10);
         text(controls,"Import completed PokerCraft hands after closing GGPoker. Hand histories stay on this device.",12,DIM,false);
         scroll.scrollTo(0,0);
@@ -88,6 +96,16 @@ public final class CoachActivity extends Pane {
         stretch(text(row,label,14,best?MINT:DIM,best));
         text(row,String.format(Locale.US,"%+.2f",value)+(session.result.bubble?" pp":" BB"),14,best?MINT:INK,true);
         space(output,6);
+    }
+    private void onlineLookup() {
+        if (session.online) {
+            session.setOnline(false);
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("Use online practice tables?")
+                .setMessage("The coach checks GitHub for the matching decision table as you practise. GitHub receives requests for the catalogue and table files. Board cards, hole cards and hand histories stay on this phone. Recent tables are cached. Offline examples remain available.")
+                .setNegativeButton("Cancel",null)
+                .setPositiveButton("Turn on",(d,i)->session.setOnline(true)).show();
     }
     @Override public void advice() {
         if (output==null) return;
@@ -110,6 +128,10 @@ public final class CoachActivity extends Pane {
             return;
         }
         if (s.cards.length>=5) {
+            if (session.online && !session.replaying() && session.onlineStatus!=null) {
+                text(output,session.onlineStatus,12,DIM,false);
+                space(output,5);
+            }
             String change=Texture.change(s.cards);
             text(output,Texture.key(s.cards),17,INK,true);
             if (!change.isEmpty()) text(output,change,13,GOLD,true);
@@ -118,7 +140,7 @@ public final class CoachActivity extends Pane {
             if (session.saved!=null) {
                 int n=s.cards.length-2, role=session.bookDecision(), path=session.line();
                 TextureBook.Mix mix=session.saved.mixes.get(hand);
-                text(output,"PC SOLVE   ·   TEXTURE AVERAGE   ·   CHIP EV",11,MINT,true);
+                text(output,(session.onlineMatch?"ONLINE TABLE":"PC SOLVE")+"   ·   TEXTURE AVERAGE   ·   CHIP EV",11,MINT,true);
                 space(output,8);
                 frequencies(output,mix,TextureBook.first(role),session.game().second(n,path,role),true);
                 text(output,"Based on "+mix.boards+(mix.boards==1?" board":" boards")+" including "+mix.sample()+

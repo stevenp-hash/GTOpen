@@ -151,5 +151,7 @@ public final class Checks {
         PackStoreChecks.run();
         TextureCodecChecks.run();
         ThreeChecks.run();
+        ExpandedBookChecks.run();
+        RemoteStudiesChecks.run();
     }
 }

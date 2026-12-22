@@ -2,6 +2,11 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.69.0 - 2026-12-22
+
+- Turn on online practice lookup to fetch a matching decision table from GitHub. The coach matches board textures and hands on the phone.
+- Compare bets, raises and three-player games in Expanded strategies. Import additional study ZIPs without replacing the APK.
+
 ## 1.68.0 - 2026-12-22
 
 - Start Android study offline with all 70 tournament packs included. The app checks GitHub for updates only when asked. A compact binary format preserves every saved frequency.

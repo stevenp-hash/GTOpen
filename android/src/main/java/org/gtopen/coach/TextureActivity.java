@@ -12,7 +12,7 @@ public final class TextureActivity extends Pane {
     private int n=3, line, role=TextureBook.BTN_CHECKED, generation;
     private String wanted, focus;
     private Scenario game;
-    private boolean installed;
+    private boolean installed, fromStudy;
     private List<TextureBook.Group> page=Collections.emptyList();
     private int selected;
     private boolean failed, reference;
@@ -58,13 +58,15 @@ public final class TextureActivity extends Pane {
     @Override public void changed() {
         int current=++generation, street=n, path=line, decision=role;
         Scenario spot=game;
+        TextureBook study=getIntent().getBooleanExtra("match",false) ? session.onlineBook(spot,street,path,decision) : null;
+        fromStudy=study!=null;
         failed=installed=false;
         page=Collections.emptyList();
         render();
         session.worker.execute(()->{
             try {
-                boolean downloaded=!spot.bundled && session.packs.cached(spot.id);
-                List<TextureBook.Group> results=session.book(spot,street,path,decision).groups();
+                boolean downloaded=study==null && !spot.bundled && session.packs.cached(spot.id);
+                List<TextureBook.Group> results=(study!=null ? study : session.book(spot,street,path,decision)).groups();
                 session.main.post(()->{
                     if (generation!=current || isDestroyed()) return;
                     installed=downloaded;
@@ -185,6 +187,7 @@ public final class TextureActivity extends Pane {
         space(controls,10);
         text(controls,game.preflop(),13,INK,true);
         text(controls,game.model()+"  ·  "+Spot.bb(game.initialPot)+" BB flop pot",13,DIM,false);
+        if (fromStudy) text(controls,"Downloaded decision table",12,MINT,true);
         if (game.solvedDepth!=game.depth) text(controls,"Uses the 30 BB tree. Three half-pot bets fit at both depths.",12,GOLD,false);
         if (reference) text(controls,"Texture comparison only. Choose a training line below. The original hand may use different positions, stacks or bets.",13,GOLD,false);
         if (n>3) {
