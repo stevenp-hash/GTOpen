@@ -12,7 +12,7 @@ import java.util.zip.GZIPInputStream;
 public final class RemoteStudies {
     private static final String INDEX="index.tsv";
     private static final int MAX_INDEX=512<<10, MAX_PAGE=(4<<20)+65536;
-    private static final long REFRESH_MS=60*60*1000L;
+    private static final long REFRESH_MS=5*60*1000L;
     private static final Pattern KEY=Pattern.compile("[a-z0-9-]{1,64}/[0-9]{1,3}-[345]-([0-9]|10)-[0-3]\\.tsv");
     private static final Pattern HASH=Pattern.compile("[a-f0-9]{64}");
     private final Path dir;
@@ -40,7 +40,7 @@ public final class RemoteStudies {
         private Result(TextureBook page,int[] cards,boolean cached) {
             this.page=page;
             this.cached=cached;
-            TextureBook.Group g=page.find(cards);
+            TextureBook.Group g=cards==null?null:page.find(cards);
             group=g!=null && g.mixes.containsKey(Texture.holding(cards)) ? g : null;
         }
     }
@@ -138,6 +138,14 @@ public final class RemoteStudies {
     public synchronized Result find(Scenario game,int line,int role,int[] cards) throws IOException {
         int street=cards.length-2;
         if (!Cards.valid(cards) || !game.supports(street,line,role)) return null;
+        return load(game,street,line,role,cards);
+    }
+    public synchronized TextureBook browse(Scenario game,int street,int line,int role) throws IOException {
+        if (!game.supports(street,line,role)) return null;
+        Result r=load(game,street,line,role,null);
+        return r==null ? null : r.page;
+    }
+    private Result load(Scenario game,int street,int line,int role,int[] cards) throws IOException {
         String key=key(game,street,line,role);
         Files.createDirectories(dir);
         catalogue();

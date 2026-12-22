@@ -2,11 +2,13 @@
 
 ## Study by board texture
 
-Version 7 includes **all 70 heads-up tournament packs**, the wider button-versus-big-blind library and a separate three-player study. All work offline from first use. The app opens saved frequencies by texture without running a fresh solve.
+Version 8 includes **all 70 heads-up tournament packs**, the wider button-versus-big-blind library and a separate three-player study. All work offline from first use. The app opens saved frequencies by texture without running a fresh solve.
 
 **Connect private library** lets the phone read hosted studies while the PC is off. Use **Open GitHub** to create a fine-grained token for only the private study repository, with **Contents → Read-only**. Enter it on the phone. The app verifies the private repository name and numeric ID and checks access to the catalogue. It encrypts the token with an Android Keystore key. You can disconnect or replace the token from the coach. Revoke lost or unused tokens in GitHub settings.
 
 **Online practice lookup** fetches a matching decision table in the background during a heads-up chip EV drill. Offline results remain available immediately. The first [private library](packs/online/README.md) has 2,352 decision pages across 70 shared and three dedicated models. Initial timing depends on the network. The app verifies each page and caches up to 12 MiB. The host sees the requested files, which can identify a study. Cards, hand groups and histories stay on the phone. The coach uses its own simulated table.
+
+The active coach, texture browser and three-player study can refresh from the private library every five minutes with online practice enabled. The expanded browser checks for updates while viewing an online page. Each uses a verified local or previously loaded result while waiting. Full offline pack replacement remains optional. The [private publisher](packs/online/README.md) checks campaign results separately from the Android app.
 
 **Expanded strategies · Bets & raises** includes 72 example pages across 12 scenarios. Choose **Online strategies** to fetch a catalogue, then one scenario manifest and the selected texture. Up to 8 MiB of compressed files are reused during the session. Choose the street, texture, acting player and prior actions. Compare bets of 33%, 50%, 75% and 125% of the pot and one raise to 2.5 times the bet. The stack caps each action. Each game solves just the selected betting round with the other streets checked through. **Import strategy ZIP** is also available offline.
 
@@ -35,6 +37,10 @@ The 432 choices cover every opener and later responder at a nine-handed table, w
 The original BTN versus BB library remains bundled and takes priority at 12, 20 and 30 BB in single-raised pots. This keeps the wider set of examples for those spots.
 
 In **Chip EV** practice at 12, 20 or 30 BB, raise to **2.2 BB** preflop. A matching postflop decision shows a saved mix automatically. **All hands** opens the corresponding table. **Estimate EV** switches to the separate equity model below. Outside the library, including limped pots, raises versus leads, preflop and bubble mode, the coach labels the estimate. A replay can open a texture for comparison with a training line. The replay's action and stack history do not establish a match.
+
+When a supported heads-up chip EV practice hand has no matching saved mix, the phone automatically runs a small regret-matching calculation for the actual cards. **Analyse my cards** also runs it for a saved mix. **Back to texture mix** restores the table. Try **Wide**, **Standard** and **Tight** to see how the suggested mix changes with assumptions about the opponent.
+
+The on-device estimate models one betting round with a check or bet, then a fold or call. It uses 96 sampled holdings per seat, eliminates blocked combinations and applies 96 CFR+ iterations. Position, pot type and observed previous streets influence the sample weights. Unknown lines use a prior without those action adjustments. The method samples runouts and checks through all remaining streets. It excludes raises, multiple opponents and ICM. The percentages are approximate frequencies. They do not measure confidence or establish convergence. Use **Study board** for a separate solver calculation with a configurable betting tree.
 
 The wider BTN versus BB set includes 42 representative flops at 20 BB and 16 each at 12 and 30 BB. Each [GTOpen solve](../crates/solver/examples/android_textures.rs) in that set starts with a button open, folded small blind, big blind call and 1 BB ante. The pot is 5.9 BB with the starting effective depth less 2.2 BB behind. Both heads-up libraries use fixed example ranges. Bets are half pot capped at the remaining stack. There are no postflop raises, and the out-of-position player checks after calling a postflop bet. The model uses chip EV without rake, ICM or bounties.
 
@@ -82,7 +88,7 @@ python android/tools/solve-campaign.py --work output/solve-24h --wasm target/was
 
 Follow progress in `output/solve-24h/status.json`. The run saves heads-up checkpoints in `models` and completed three-player batches in `three`. To pause, create an empty file called `STOP` in the work directory. Active batches finish before the process exits and the paused run skips export. To resume, remove the marker and rerun the same Python command. The original deadline in `plan.json` still applies, including time spent paused. Choose a new work directory for a fresh 24-hour window.
 
-On completion, look in the work directory for `release/index.tsv`, its matching heads-up ZIPs and `release/three.tsv` if any three-player batches completed. Check `status.json` for errors and unconverged boards before using the results. The campaign keeps all output local. It never publishes to GitHub or replaces the installed APK.
+On completion, look in the work directory for `release/index.tsv`, its matching heads-up ZIPs and `release/three.tsv` if any three-player batches completed. Check `status.json` for errors and unconverged boards before using the results. Solving alone writes locally. A separate private publisher can check and distribute the saved results without replacing the APK.
 
 ### Radeon acceleration on the PC
 
@@ -112,7 +118,7 @@ python android/tools/expand-campaign.py --work output/solve-24h --wasm target/wa
 
 The controller waits for all primary boards and a successful export. It keeps the original deadline, checks both STOP files and stops solving when less than 8 GiB of disk space remains. It cycles through 84 heads-up and 24 three-player models across six stack sizes. Each flop gets one sampled turn and river. It saves separate games on all three streets, filtering out results whose mean best-response gain exceeds 1% of the pot. The three-player games include a squeeze and use reduced ranges. These are study approximations.
 
-The local checkpoint is `expanded/expanded.sqlite`. After solving, `expanded/release/study-*.zip` contains one importable file per scenario with accepted pages. Nothing uploads automatically. Place an empty `STOP` file in the `expanded` folder to stop only the extension. To regenerate the small sample separately, use a fresh work directory and add `--sample android/study/expanded.zip`.
+The local checkpoint is `expanded/expanded.sqlite`. After solving, `expanded/release/study-*.zip` contains one importable file per scenario with accepted pages. The optional private publisher also reads committed SQLite results as this queue progresses. Place an empty `STOP` file in the `expanded` folder to stop only the extension. To regenerate the small sample separately, use a fresh work directory and add `--sample android/study/expanded.zip`.
 
 ## Full solver
 
@@ -144,7 +150,7 @@ Unsupported formats, incomplete hands and invalid cards are skipped. Choose a si
 
 - The card reader copies the rendered card row from the app window with PixelCopy. A clipped or stale frame is redrawn offscreen. It separates rank and suit regions and matches normalized glyphs against the same Android font. Uncertain, duplicate or mismatched reads block the calculation. This recognizer is specific to the practice table.
 - Heads-up preflop chip equity uses the GTOpen matrix in `cache/preflop_eq169.bin` with card removal and the solver’s diagonal correction. Heads-up river equity counts every legal opponent pair under the selected range. Other spots use 16,000 deterministic samples without replacement. The scoring order follows [GTOpen’s evaluator](../crates/solver/src/evaluator.rs).
-- The highlighted action has the highest estimated return among the displayed choices, with close ties favouring the passive action. The model assumes a showdown after one decision. A practice raise is always called. Replay estimates use a simple fold/call model based on hand strength and price. Opponents do not re-raise. Multiway calls, side pots and further action are simplified. The estimates omit future betting, bounties, stake-dependent reads and detailed action history.
+- In the separate equity estimator, the highlighted action has the highest estimated return among the displayed choices, with close ties favouring the passive action. The model assumes a showdown after one decision. A practice raise is always called. Replay estimates use a simple fold/call model based on hand strength and price. Opponents do not re-raise. Multiway calls, side pots and further action are simplified. The estimates omit future betting, bounties, stake-dependent reads and detailed action history.
 - Bubble mode uses the [Malmuth–Harville recurrence](../crates/solver/src/icm.rs) for the example above. It samples preflop runouts so ties are accounted for separately. Use **Open GTOpen solver** to configure a custom tree and inspect specific hands.
 
 ## Build and check

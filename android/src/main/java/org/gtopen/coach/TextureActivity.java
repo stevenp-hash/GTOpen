@@ -7,7 +7,7 @@ import java.io.IOException;
 import java.util.*;
 import org.gtopen.coach.core.*;
 
-/** Offline browser of reach-weighted strategies. A board is an illustration, never the lookup key. */
+/** Open the local study first, then check the selected decision when online lookup is enabled. */
 public final class TextureActivity extends Pane {
     private int n=3, line, role=TextureBook.BTN_CHECKED, generation;
     private String wanted, focus;
@@ -16,6 +16,41 @@ public final class TextureActivity extends Pane {
     private List<TextureBook.Group> page=Collections.emptyList();
     private int selected;
     private boolean failed, reference;
+    private boolean resumed;
+    private java.util.concurrent.Future<?> download;
+    private final Runnable refresh=this::checkPage;
+
+    @Override protected void onResume() {
+        super.onResume();
+        resumed=true;
+        checkPage();
+    }
+    @Override protected void onPause() {
+        resumed=false;
+        if (download!=null) download.cancel(true);
+        session.main.removeCallbacks(refresh);
+        super.onPause();
+    }
+    private void checkPage() {
+        session.main.removeCallbacks(refresh);
+        if (download!=null) download.cancel(true);
+        if (!resumed || !session.online || session.replaying()) return;
+        session.main.postDelayed(refresh,300_000);
+        int current=generation;
+        download=session.browse(game,n,line,role,verified->{
+            if (generation!=current || !resumed || !hasWindowFocus()) return;
+            List<TextureBook.Group> groups=verified.groups();
+            int match=wanted==null ? 0 : -1;
+            for (int i=0;i<groups.size();i++) if (groups.get(i).label().equals(wanted)) match=i;
+            if (match<0 && selected>=0 && !page.isEmpty()) return;
+            failed=false;
+            page=groups;
+            selected=match;
+            if (selected>=0) wanted=page.get(selected).label();
+            fromStudy=true;
+            render();
+        });
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -63,6 +98,7 @@ public final class TextureActivity extends Pane {
         failed=installed=false;
         page=Collections.emptyList();
         render();
+        checkPage();
         session.worker.execute(()->{
             try {
                 boolean downloaded=study==null && !spot.bundled && session.packs.cached(spot.id);
@@ -70,6 +106,7 @@ public final class TextureActivity extends Pane {
                 session.main.post(()->{
                     if (generation!=current || isDestroyed()) return;
                     installed=downloaded;
+                    if (fromStudy && !page.isEmpty()) return;
                     page=results;
                     selected=wanted==null ? 0 : -1;
                     for (int i=0;i<page.size();i++) if (page.get(i).label().equals(wanted)) selected=i;
@@ -78,7 +115,7 @@ public final class TextureActivity extends Pane {
                 });
             } catch (IOException e) {
                 session.main.post(()->{
-                    if (generation==current && !isDestroyed()) { failed=true; render(); }
+                    if (generation==current && !isDestroyed() && page.isEmpty()) { failed=true; render(); }
                 });
             }
         });

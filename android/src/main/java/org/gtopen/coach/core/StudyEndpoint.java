@@ -9,7 +9,7 @@ import javax.net.ssl.HttpsURLConnection;
 public final class StudyEndpoint {
     private static final Pattern REPOSITORY=Pattern.compile("[a-zA-Z0-9-]{1,39}/[a-zA-Z0-9_-]{1,100}");
     private static final Pattern FILE=Pattern.compile(
-        "(?:online|v1|expanded)/index\\.tsv|(?:online/[a-f0-9]{64}\\.gtz|v1/[a-f0-9]{64}\\.zip|expanded/[a-f0-9]{64}\\.gtx)");
+        "(?:online|v1|expanded|three)/index\\.tsv|(?:online/[a-f0-9]{64}\\.gtz|v1/[a-f0-9]{64}\\.zip|expanded/[a-f0-9]{64}\\.gtx|three/[a-f0-9]{64}\\.gz)");
     static URL url(String repo,String path) throws IOException {
         if (!REPOSITORY.matcher(repo).matches() || (!path.isEmpty() && !FILE.matcher(path).matches()))
             throw new IOException("Unrecognised library path");

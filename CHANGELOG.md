@@ -2,6 +2,11 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.71.0 - 2026-12-22
+
+- For a missing heads-up practice mix, the phone estimates the current betting round using the actual cards, opponent range and bet size. Use Analyse my cards to compare this estimate with a saved texture mix.
+- Private decision tables, three-player examples and expanded strategies can refresh while you study. Verified pages remain available during a connection failure.
+
 ## 1.70.0 - 2026-12-22
 
 - Connect your private study library on the phone to check for pack updates and read individual practice tables. The PC can stay off.

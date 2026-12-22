@@ -10,18 +10,22 @@ import java.util.zip.*;
 public final class PublishStudies {
     private final Path target;
     private final Map<String,String> rows=new TreeMap<>();
-    private final Map<String,Scenario> models=new TreeMap<>();
+    private final Map<String,Scenario> models=models();
     private final Set<String> retained=new HashSet<>();
     private long total;
 
     private PublishStudies(Path target) throws IOException {
         Files.createDirectories(target);
         this.target=target;
+    }
+    static Map<String,Scenario> models() {
+        Map<String,Scenario> models=new TreeMap<>();
         for (int d:Scenario.DEPTHS) for (int a=0;a<Scenario.BB;a++) for (int b=a+1;b<=Scenario.BB;b++)
             for (boolean three:new boolean[]{true,false}) {
                 Scenario s=new Scenario(a,b,d,three);
                 if (!s.bundled) models.putIfAbsent(s.id,s);
             }
+        return models;
     }
     // For extending an existing catalogue with a smaller baseline release. The
     // existing, verified rows win even if that release also contains their IDs.
@@ -37,23 +41,26 @@ public final class PublishStudies {
         }
         System.out.println("Retained "+retained.size()+" verified decision pages");
     }
+    static byte[] encode(String key,byte[] text) throws IOException {
+        byte[] encoded=TextureCodec.encode(text);
+        if (!Arrays.equals(TextureCodec.decode(encoded),text)) throw new IOException("Codec mismatch: "+key);
+        ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+        try (GZIPOutputStream out=new GZIPOutputStream(bytes)) {
+            out.write((key+"\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(encoded);
+        }
+        return bytes.toByteArray();
+    }
     private void add(Scenario game,PackStore.Assets source) throws IOException {
         for (int n=3;n<=5;n++) for (int line:game.lines(n)) for (int role:TextureBook.decisions(n,line)) {
             String name=game.page(n,line,role);
             String key=RemoteStudies.key(game,n,line,role);
             if (retained.contains(key)) continue;
             byte[] text=TextureCodec.read(source.open(name));
-            byte[] encoded=TextureCodec.encode(text);
-            ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-            try (GZIPOutputStream out=new GZIPOutputStream(bytes)) {
-                out.write((key+"\n").getBytes(StandardCharsets.US_ASCII));
-                out.write(encoded);
-            }
-            byte[] data=bytes.toByteArray();
+            byte[] data=encode(key,text);
             var digest=PackStore.digest();
             digest.update(data);
             String hash=PackStore.hex(digest);
-            if (!Arrays.equals(TextureCodec.decode(encoded),text)) throw new IOException("Codec mismatch: "+key);
             RemoteStudies.decode(key,new PackStore.Item(data.length,hash),data);
             if (rows.put(key,data.length+"\t"+hash)!=null) throw new IOException("Duplicate page "+key);
             Files.write(target.resolve(hash+".gtz"),data);

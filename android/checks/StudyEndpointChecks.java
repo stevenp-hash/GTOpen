@@ -8,7 +8,8 @@ final class StudyEndpointChecks {
         String base="https://api.github.com/repos/"+repo;
         if (!StudyEndpoint.url(repo,"").toString().equals(base)) throw new AssertionError();
         for (String file:new String[]{"online/index.tsv","expanded/index.tsv","v1/index.tsv",
-                "online/"+hash+".gtz","expanded/"+hash+".gtx","v1/"+hash+".zip"}) {
+                "online/"+hash+".gtz","expanded/"+hash+".gtx","v1/"+hash+".zip",
+                "three/index.tsv","three/"+hash+".gz"}) {
             URL url=StudyEndpoint.url(repo,file);
             if (!url.toString().equals(base+"/contents/"+file+"?ref=main")) throw new AssertionError();
         }

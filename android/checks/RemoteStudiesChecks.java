@@ -108,6 +108,8 @@ final class RemoteStudiesChecks {
             var hit=studies.find(BTN,0,2,HERO);
             check(!hit.cached && hit.group!=null && hit.group.mixes.containsKey("Top pair"),"downloaded texture");
             check(requested.equals(List.of(INDEX,buttonFile)),"one table per lookup");
+            check(studies.browse(BTN,3,0,2).find(HERO)!=null && requested.size()==2,"browse cached decision");
+            check(studies.browse(BTN,3,1,2)==null && requested.size()==2,"skip invalid browser lines");
             var alternate=studies.find(BTN,0,2,cards("As Tc Ac 9h 3d"));
             check(alternate.cached && alternate.group.label().equals(hit.group.label()),"match by texture");
             check(studies.find(BTN,0,2,cards("5h 6s 2h 2d 2s")).group==null,"unsupported board");

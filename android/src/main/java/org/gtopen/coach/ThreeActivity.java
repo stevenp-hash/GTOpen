@@ -2,26 +2,54 @@ package org.gtopen.coach;
 
 import android.app.AlertDialog;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.widget.LinearLayout;
 import java.io.IOException;
 import java.util.*;
+import java.util.concurrent.Future;
 import org.gtopen.coach.core.*;
 
 /** Separate three-player study. Never present a range average as hole-card advice. */
 public final class ThreeActivity extends Pane {
-    private ThreeBook book;
+    private static final long INTERVAL=5*60*1000L;
+    private final Runnable refresh=this::checkLibrary;
+    private ThreeBook book,local;
+    private RemoteThree verified;
     private int street=3, index, seat;
-    private boolean failed;
+    private String selection;
+    private boolean failed,foreground,unavailable;
+    private long nextCheck;
+    private volatile int generation;
+    private Future<?> checking;
 
+    // A fold or rotation is still the same visit. Retain no Activity or network request.
+    private static final class Visit {
+        final RemoteThree data;
+        final long next;
+        final boolean unavailable;
+        Visit(RemoteThree data,long next,boolean unavailable) {
+            this.data=data; this.next=next; this.unavailable=unavailable;
+        }
+    }
+    @Override public Object onRetainNonConfigurationInstance() {
+        return new Visit(verified,nextCheck,unavailable);
+    }
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         if (saved!=null) {
             street=saved.getInt("street"); index=saved.getInt("index"); seat=saved.getInt("seat");
+            selection=saved.getString("selection");
+        }
+        if (getLastNonConfigurationInstance() instanceof Visit visit && enabled()) {
+            verified=visit.data;
+            nextCheck=visit.next;
+            unavailable=visit.unavailable;
+            if (verified!=null) show(verified.book);
         }
         session.worker.execute(()->{
             try {
                 ThreeBook data=new ThreeBook(getAssets().open("three.tsv"));
-                session.main.post(()->{ if(!isDestroyed()) {book=data;changed();} });
+                session.main.post(()->{ if(!isDestroyed()) {local=data;if (verified==null) show(data);changed();} });
             } catch(IOException e) {
                 session.main.post(()->{ if(!isDestroyed()) {failed=true;changed();} });
             }
@@ -30,11 +58,77 @@ public final class ThreeActivity extends Pane {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putInt("street",street); out.putInt("index",index); out.putInt("seat",seat);
+        out.putString("selection",selection);
     }
-    @Override public void advice() {}
+    @Override protected void onResume() {
+        super.onResume();
+        foreground=true;
+        changed();
+    }
+    @Override protected void onPause() {
+        foreground=false;
+        cancelCheck();
+        super.onPause();
+    }
+    private boolean enabled() { return session.online && session.privateStudies.connected(); }
+    private void cancelCheck() {
+        session.main.removeCallbacks(refresh);
+        generation++;
+        if (checking!=null) checking.cancel(true);
+        checking=null;
+    }
+    private void schedule() {
+        if (!foreground) return;
+        session.main.removeCallbacks(refresh);
+        if (!enabled()) {
+            if (checking!=null) cancelCheck();
+            if (verified!=null) { verified=null; show(local); }
+            unavailable=false;
+        } else if ((local!=null || failed) && checking==null) {
+            session.main.postDelayed(refresh,Math.max(0,nextCheck-SystemClock.elapsedRealtime()));
+        }
+    }
+    private void checkLibrary() {
+        if (!foreground || !enabled() || checking!=null) return;
+        int token=++generation;
+        RemoteThree previous=verified;
+        nextCheck=SystemClock.elapsedRealtime()+INTERVAL;
+        checking=session.network.submit(()->{
+            RemoteThree result;
+            try {
+                result=RemoteThree.fetch(path->{
+                    // A queued request may outlive the foreground screen.
+                    if (generation!=token || !enabled()) throw new IOException("Study check cancelled");
+                    return session.privateStudies.open(path);
+                },previous);
+            } catch (IOException | RuntimeException e) { result=null; }
+            RemoteThree candidate=result;
+            session.main.post(()->{
+                if (token!=generation || !foreground) return;
+                checking=null;
+                nextCheck=SystemClock.elapsedRealtime()+INTERVAL;
+                unavailable=candidate==null;
+                if (enabled() && candidate!=null) {
+                    verified=candidate;
+                    show(candidate.book);
+                }
+                changed();
+            });
+        });
+        changed();
+    }
+    private void show(ThreeBook data) {
+        book=data;
+        if (book==null) return;
+        List<String> labels=book.labels(street);
+        if (selection==null) selection=labels.get(Math.min(index,labels.size()-1));
+        index=Math.max(0,labels.indexOf(selection));
+    }
+    @Override public void advice() { if (foreground) changed(); }
     private void pick(int i) {
-        int count=book.labels(street).size();
-        index=(i+count)%count;
+        List<String> labels=book.labels(street);
+        index=Math.floorMod(i,labels.size());
+        selection=labels.get(index);
         changed();
         scroll.scrollTo(0,0);
     }
@@ -46,9 +140,10 @@ public final class ThreeActivity extends Pane {
                 .setPositiveButton("OK",null).show();
     }
     @Override public void changed() {
+        schedule();
         heading("Three-player pots","CHIP EV");
         if (book==null) {
-            text(body,failed?"Three-player data unavailable":"Opening offline examples…",15,DIM,false);
+            text(body,checking!=null?"Checking private study…":failed?"Three-player data unavailable":"Opening offline examples…",15,DIM,false);
             button(group(body,true,0),"Back to coach",false,this::finish);
             return;
         }
@@ -60,6 +155,14 @@ public final class ThreeActivity extends Pane {
             space(pair,12);
             results=group(pair,false,0); stretch(results);
         }
+        String source=verified==null?"Offline examples":String.format(Locale.US,
+                "Verified private study  ·  %,d flops  ·  %,d boards",verified.flops,verified.boards);
+        text(controls,source,13,MINT,true);
+        if (checking!=null || unavailable) {
+            space(controls,4);
+            text(controls,checking!=null?"Checking private library…":"Private refresh unavailable. Showing the last available study.",13,DIM,false);
+        }
+        space(controls,10);
         LinearLayout info=group(controls,false,FELT);
         text(info,"BTN opens 2.2 BB  ·  SB and BB call",16,INK,true);
         space(info,5);
@@ -73,7 +176,9 @@ public final class ThreeActivity extends Pane {
         List<String> labels=book.labels(street);
         String label=labels.get(index);
         button(group(controls,true,0),label+" ▾",true,()->new AlertDialog.Builder(this)
-                .setTitle("Board texture").setItems(labels.toArray(new String[0]),(d,i)->pick(i)).show());
+                .setTitle("Board texture").setItems(labels.toArray(new String[0]),(d,i)->{
+                    if (book!=null) pick(Math.max(0,book.labels(street).indexOf(labels.get(i))));
+                }).show());
         space(controls,8);
         LinearLayout nav=group(controls,true,0);
         button(nav,"Previous",false,()->pick(index-1));

@@ -66,8 +66,8 @@ android {
         applicationId 'org.gtopen.coach'
         minSdk 29
         targetSdk 36
-        versionCode 7
-        versionName '7.0'
+        versionCode 8
+        versionName '8.0'
         buildConfigField 'String', 'STUDY_REPO', '"'+studyRepo+'"'
         buildConfigField 'String', 'STUDY_ID', '"'+studyId+'"'
         ndk { abiFilters abi }

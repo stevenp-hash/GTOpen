@@ -30,6 +30,65 @@ public final class ExpandedActivity extends Pane {
     private List<OnlineExpanded.Study> studies=Collections.emptyList();
     private Runnable retry;
     private AlertDialog dialog;
+    private boolean foreground;
+    private final Runnable refresh=new Runnable() {
+        @Override public void run() {
+            if (!foreground) return;
+            session.main.postDelayed(this,300_000);
+            if (!browsing || progress!=null || decisions==null || (dialog!=null && dialog.isShowing())
+                    || !session.privateStudies.connected()) return;
+            final int token=request;
+            final String title=studyTitle,name=textureName;
+            final int currentStreet=street;
+            List<OnlineExpanded.Study> old=studies;
+            WEB.execute(()->{
+                if (request!=token) return;
+                try {
+                    OnlineExpanded fresh=new OnlineExpanded(getCacheDir(),session.privateStudies);
+                    List<OnlineExpanded.Study> list=fresh.catalogue();
+                    OnlineExpanded.Study target=null,previous=null;
+                    for (OnlineExpanded.Study s:old) if (s.title.equals(title)) previous=s;
+                    for (OnlineExpanded.Study s:list) if (s.title.equals(title)) target=s;
+                    if (target==null) return;
+                    if (target.sameVersion(previous)) {
+                        session.main.post(()->{
+                            if (token==request && foreground && (dialog==null || !dialog.isShowing())) {
+                                online=fresh; studies=list;
+                            }
+                        });
+                        return;
+                    }
+                    ExpandedBook newer=fresh.open(target);
+                    try {
+                        List<Page> pages=newer.models.get(0).pages(currentStreet);
+                        for (int i=0;i<pages.size();i++) if (pages.get(i).texture.equals(name)) {
+                            Decisions data=newer.read(pages.get(i));
+                            int updated=i;
+                            session.main.post(()->{
+                                if (token!=request || !foreground || !session.privateStudies.connected()
+                                        || (dialog!=null && dialog.isShowing())) { release(newer,true); return; }
+                                release(book,true);
+                                online=fresh; studies=list; book=newer; texture=updated; decisions=data;
+                                changed();
+                            });
+                            return;
+                        }
+                    } catch (IOException | RuntimeException invalid) { /* keep last verified page */ }
+                    newer.close();
+                } catch (IOException | RuntimeException unavailable) { /* keep the current view offline */ }
+            });
+        }
+    };
+    @Override protected void onResume() {
+        super.onResume();
+        foreground=true;
+        session.main.postDelayed(refresh,300_000);
+    }
+    @Override protected void onPause() {
+        foreground=false;
+        session.main.removeCallbacks(refresh);
+        super.onPause();
+    }
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);

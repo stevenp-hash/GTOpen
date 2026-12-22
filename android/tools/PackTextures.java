@@ -2,6 +2,7 @@ package org.gtopen.coach.core;
 
 import java.io.*;
 import java.nio.channels.FileChannel;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import java.util.zip.*;
@@ -112,33 +113,73 @@ public final class PackTextures {
         if (roots.isEmpty()) throw new IOException("No solves found");
     }
 
+    @FunctionalInterface private interface Tables { void put(String name,byte[] data) throws IOException; }
+
+    private void emit(Tables target,boolean report) throws IOException {
+        int groups=0, rows=0;
+        StringBuilder out=new StringBuilder();
+        for (var entry:roots.entrySet()) {
+            Root root=entry.getValue();
+            out.append(entry.getKey()).append('\t').append(root.iterations()).append('\t')
+                    .append(Math.round(root.gap()*1000)).append('\n');
+        }
+        target.put("roots.tsv",out.toString().getBytes(StandardCharsets.UTF_8));
+        for (var page:pages.entrySet()) {
+            out.setLength(0);
+            for (var item:page.getValue().entrySet()) {
+                Group g=item.getValue();
+                if (g.rows.get("*").count==0) continue;
+                out.append(item.getKey()).append('\t').append(Math.round(g.maxGap*1000));
+                groups++;
+                for (var pair:g.rows.entrySet()) {
+                    Mix m=pair.getValue();
+                    if (m.count==0) continue;
+                    out.append('\t').append(pair.getKey()).append('\t').append(Math.round(1000*m.second/m.total))
+                            .append('\t').append(m.count).append('\t').append(m.example);
+                    rows++;
+                }
+                out.append('\n');
+            }
+            target.put(page.getKey(),out.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        if (report) System.out.printf("%d solves, %d pages, %d texture groups, %d mixes%n",roots.size(),pages.size(),groups,rows);
+    }
+
     private void save(Path dir) throws IOException {
         Files.createDirectories(dir);
-        int groups=0, rows=0;
-        try (BufferedWriter out=Files.newBufferedWriter(dir.resolve("roots.tsv"))) {
-            for (var entry:roots.entrySet()) {
-                Root root=entry.getValue();
-                out.write(entry.getKey()+"\t"+root.iterations()+"\t"+Math.round(root.gap()*1000)+"\n");
+        emit((name,data)->Files.write(dir.resolve(name),data),true);
+    }
+
+    /** Export one immutable checkpoint copy. The controller supplies its matching sidecar. */
+    static Map<String,byte[]> snapshot(Path file,Path sidecar,int depth) throws IOException {
+        PackTextures pack=new PackTextures();
+        pack.load(file);
+        List<String> flops=Files.readAllLines(sidecar);
+        Set<String> distinct=new HashSet<>(flops);
+        if (pack.checkpointDepth!=depth || flops.isEmpty() || flops.size()!=pack.roots.size()
+                || distinct.size()!=flops.size()) throw new IOException("Mismatched roots for "+file);
+        for (String board:flops) {
+            Root root=pack.roots.get(depth+"\t"+board);
+            if (root==null || root.iterations()<=0 || !(root.gap()>=0 && root.gap()<=1))
+                throw new IOException("Invalid root "+board+" in "+file);
+            long seen=0;
+            for (int i=0;i<6;i+=2) seen|=1L<<Cards.parse(board.substring(i,i+2));
+            if (Long.bitCount(seen)!=3) throw new IOException("Repeated card in "+board);
+        }
+        // Check the accumulators before conversion to rounded TSV probabilities.
+        for (var page:pack.pages.values()) for (var group:page.values()) {
+            if (!(group.maxGap>=0 && group.maxGap<=1)) throw new IOException("Invalid gap in "+file);
+            for (Mix m:group.rows.values()) {
+                if (m.count==0 && m.total==0 && m.second==0 && m.largest==0 && m.example.isEmpty()) continue;
+                if (!(m.count>0 && m.largest>=1 && m.largest<=m.total && Double.isFinite(m.total)
+                        && m.second>=0 && m.second<=m.total && m.example.length()>=6
+                        && distinct.contains(m.example.substring(0,6))))
+                    throw new IOException("Invalid sample in "+file);
             }
         }
-        for (var page:pages.entrySet()) {
-            try (BufferedWriter out=Files.newBufferedWriter(dir.resolve(page.getKey()))) {
-                for (var item:page.getValue().entrySet()) {
-                    Group g=item.getValue();
-                    if (g.rows.get("*").count==0) continue;
-                    out.write(item.getKey()+"\t"+Math.round(g.maxGap*1000));
-                    groups++;
-                    for (var pair:g.rows.entrySet()) {
-                        Mix m=pair.getValue();
-                        if (m.count==0) continue;
-                        out.write("\t"+pair.getKey()+"\t"+Math.round(1000*m.second/m.total)+"\t"+m.count+"\t"+m.example);
-                        rows++;
-                    }
-                    out.write("\n");
-                }
-            }
-        }
-        System.out.printf("%d solves, %d pages, %d texture groups, %d mixes%n",roots.size(),pages.size(),groups,rows);
+        Map<String,byte[]> result=new TreeMap<>();
+        pack.emit(result::put,false);
+        return result;
     }
 
     // Unlike the exported TSV, this stores exact floating point sums and the weight

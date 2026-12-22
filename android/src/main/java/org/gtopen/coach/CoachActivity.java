@@ -12,6 +12,20 @@ import org.gtopen.coach.core.*;
 public final class CoachActivity extends Pane {
     private static final int OPEN_HISTORY=72;
     private LinearLayout output;
+    private final Runnable refreshDecision=new Runnable(){
+        @Override public void run() {
+            session.refreshDecision();
+            session.main.postDelayed(this,300_000);
+        }
+    };
+    @Override protected void onResume() {
+        super.onResume();
+        session.main.postDelayed(refreshDecision,300_000);
+    }
+    @Override protected void onPause() {
+        session.main.removeCallbacks(refreshDecision);
+        super.onPause();
+    }
 
     @Override public void changed() {
         heading("GTOpen",session.replaying()?"TOURNAMENT REPLAY":"MTT COACH");
@@ -172,7 +186,7 @@ public final class CoachActivity extends Pane {
         }
         Spot s=session.seen;
         Strategy.Result r=session.result;
-        if (s==null || (r==null && session.saved==null)) {
+        if (s==null || (r==null && session.saved==null && session.adaptive==null)) {
             text(output,s==null?"Reading the table…":"Looking up the spot…",16,DIM,false);
             return;
         }
@@ -199,9 +213,39 @@ public final class CoachActivity extends Pane {
                 button(details,"All hands",true,()->startActivity(new Intent(this,TextureActivity.class)
                         .putExtra("match",true)));
                 button(details,"Estimate EV",false,()->{session.estimate=true;session.calculate();});
+                if (!session.replaying() && s.opponents==1 && !session.bubble) {
+                    space(output,8);
+                    button(group(output,true,0),"Analyse my cards",false,()->{
+                        session.refine=true;session.calculate();
+                    });
+                }
                 return;
             }
             text(output,hand,15,MINT,true);
+            if (session.refine) {
+                space(output,6);
+                button(group(output,true,0),"Back to texture mix",false,
+                        ()->{session.refine=false;session.calculate();});
+            }
+            if (session.adaptive!=null) {
+                AdaptiveStudy.Result a=session.adaptive;
+                space(output,6);
+                text(output,"ON-DEVICE ESTIMATE   ·   "+a.elapsedMs+" ms",12,GOLD,true);
+                text(output,a.action,26,MINT,true);
+                space(output,8);
+                mixBar(output,a.permille,a.first,a.second);
+                space(output,8);
+                LinearLayout stats=group(output,true,0);
+                metric(stats,"Equity",percent(a.equity));
+                metric(stats,"Pot",Spot.bb(s.pot)+" BB");
+                if (s.call>0) metric(stats,"To call",Spot.bb(s.call)+" BB");
+                space(output,8);
+                ev(a.first,a.firstEV,a.first.equals(a.action));
+                ev(a.second,a.secondEV,a.second.equals(a.action));
+                text(output,a.explanation,13,DIM,false);
+                rangeOptions();
+                return;
+            }
             if (session.estimate) {
                 space(output,6);
                 button(group(output,true,0),"Back to texture mix",false,
@@ -245,7 +289,11 @@ public final class CoachActivity extends Pane {
                 "GTOpen equity table":"16,000 samples";
         text(output,model+(r.bubble?"   ·   Bubble ICM\n4 left · payouts 50/30/20 · pp of prize pool":
                 "   ·   Estimated chip EV\nNo future bets or ICM. Not a GTO solve."),12,DIM,false);
+        rangeOptions();
+    }
+    private void rangeOptions() {
         space(output,10);
+        text(output,"Opponent range",12,DIM,true);
         LinearLayout ranges=group(output,true,0);
         for (Strategy.Range range:Strategy.Range.values()) {
             String name=switch (range) {case WIDE -> "Wide"; case STANDARD -> "Standard"; case TIGHT -> "Tight";};
@@ -280,7 +328,8 @@ public final class CoachActivity extends Pane {
                 "Open Positions & board textures to choose an opener, responder, stack and pot type. All 70 packs are included. Connect your private library to check for updates or look up a practice decision. Practise this spot deals an example for the selected decision. Exit spot returns to random hands.\n\n"+
                 "The app reads only its own card row. Raise to 2.2 BB in Chip EV practice for automatic lookup of installed textures. Percentages average solved hands of the same type. Blockers and kickers can change the exact play.\n\n"+
                 "The separate EV estimate compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
-                "Wide uses all starting hands. Standard and Tight favour stronger hands. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+
+                "When a heads-up chip EV practice mix is missing, the phone estimates a strategy for your actual cards. Analyse my cards also runs this estimate alongside a saved spot. It samples ranges and solves one betting round with no raises. Remaining cards are checked through.\n\n"+
+                "Choose Wide, Standard or Tight to change the opponent range. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+
                 "Bubble ICM models four left, three paid 50/30/20. It shows the estimated change in your prize share in percentage points (pp). ICM price assumes no ties. Chip EV ignores payouts. Neither models future betting, side pots, bounties or re-raises.\n\n"+
                 "After closing GGPoker, open a completed PokerCraft tournament hand history (.txt or .zip). Step through Hero’s decisions. Names and files stay on your phone.");
     }

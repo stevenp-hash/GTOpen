@@ -24,6 +24,10 @@ public final class OnlineExpanded {
         public final String title;
         public final int pages;
         private final PackStore.Item manifest;
+        public boolean sameVersion(Study other) {
+            return other!=null && title.equals(other.title) && pages==other.pages &&
+                    manifest.hash.equals(other.manifest.hash) && manifest.size==other.manifest.size;
+        }
         private Study(String[] f) throws IOException {
             require(f.length==4);
             title=ExpandedBook.label(f[0],320);

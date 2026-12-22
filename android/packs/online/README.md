@@ -20,7 +20,33 @@ Use a private GitHub repository with a main branch. Keep its working copy outsid
 
 Add `-PstudyRepo=OWNER/REPOSITORY -PstudyId=NUMERIC_ID` to the Gradle command. These two build settings select the repository. Authentication happens only on the phone. The `online` and `expanded` directories are read on demand and stay outside the APK.
 
-## Prepare future data
+## Automatic campaign uploads
+
+Run `android/tools/sync-studies.py` on the solving computer with Python 3.11, JDK 21, Git and the expanded campaign's Python environment. It needs a clean, separate checkout of the private data repository on main, a working Git credential helper for GitHub, and the numeric ID of that private repository. The Android token is separate and needs only read access.
+
+From the GTOpen checkout, set `$campaign`, `$privateCheckout`, `$ownerAndRepo` and `$numericId` to the local campaign directory, private checkout path, GitHub owner/repository and its numeric ID. Run the dry check before starting a new publisher.
+
+```powershell
+$options = @('--work', $campaign, '--source', $privateCheckout, '--repo', $ownerAndRepo, '--id', $numericId)
+python android/tools/sync-studies.py @options --dry-run --state output/publisher-smoke
+if ($LASTEXITCODE) { throw 'Resolve the verification error before publishing' }
+python android/tools/sync-studies.py @options --interval 600
+```
+
+The publisher runs independently of the solver. It checks every ten minutes by default. A changing snapshot can wait until the next check. It reads completed model checkpoints, complete three-player ZIPs and committed SQLite results. It filters failed convergence checks, verifies card and table structure, checks SHA-256 digests, and decodes tables with the Android readers. Expanded pages retain stronger previously published examples. These checks detect inconsistencies and damage. They cannot establish that a simplified game reproduces full tournament strategy.
+
+The publisher requires the exact HTTPS origin, repository ID, owner, private visibility, main branch and write access. It verifies GitHub metadata before synchronising and again just before every push. Each upload is one fast-forward commit of verified data and an aggregate progress file. Failed validation leaves the previous version available. The publisher checks the remote commit after a push. It never stages the source project or raw campaign folders.
+
+- `online/` receives changed heads-up decision pages as batches are saved. Bundled BTN examples with separate ranges keep their own keys. Complete models and the final campaign snapshot also update the optional `v1/` ZIPs.
+- `three/` holds a compressed, verified three-player texture table and index. The first interim update waits for at least 144 source flops.
+- `expanded/` receives changed scenario manifests and pages as the extension saves results. Other scenarios stay in the library.
+- `sync/progress.json` records aggregate coverage for idempotent retries. Keep the same campaign and repository together.
+
+Use `publisher/status.json` and `publisher/last-upload.json` in the campaign directory to inspect progress. The active private checkout is `publisher/database`. An empty `publisher/CHECK` file wakes the next scan. An empty `publisher/STOP` file stops uploads without interrupting the solver. To resume, remove that marker and restart the same command. Keep the host awake while solving and uploading. Previously published data remains available with the PC off. The publisher exits after final exports or the retry window, which ends 24 hours after the original solve deadline.
+
+To test the publication guards without a network, run `python android/tools/check-private-sync.py`. The expansion test `python android/tools/check-stage-expanded.py --classes PATH --sample PATH` takes compiled publisher classes and a completed example-trees folder. It uses disposable copies.
+
+## Prepare future data manually
 
 Use the completed local exports after reviewing their error and convergence reports. From the source checkout root, set `$release` to the base release directory, `$expanded` to the directory of scenario ZIPs and `$stage` to a fresh local output directory. Use JDK 21. Each command must succeed before continuing.
 

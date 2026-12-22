@@ -40,8 +40,9 @@ public final class Session extends Application {
     boolean separate, bubble;
     Spot spot, seen;
     Strategy.Result result;
+    AdaptiveStudy.Result adaptive;
     TextureBook.Group saved;
-    boolean estimate;
+    boolean estimate, refine;
     private final Map<String,TextureBook> books=new LinkedHashMap<>(8,0.75f,true);
     private int request;
     String error;
@@ -177,6 +178,16 @@ public final class Session extends Application {
         return onlineMatch && game.supports(n,path,role) && RemoteStudies.key(game,n,path,role).equals(onlineKey)
                 ? onlinePage : null;
     }
+    Future<?> browse(Scenario game,int n,int path,int role,java.util.function.Consumer<TextureBook> ready) {
+        return studies.submit(()->{
+            try {
+                if (!privateStudies.connected()) return;
+                TextureBook page=remote.browse(game,n,path,role);
+                if (page!=null && !Thread.currentThread().isInterrupted())
+                    main.post(()->{ if (online && !replaying() && privateStudies.connected()) ready.accept(page); });
+            } catch (IOException | SecurityException unavailable) { /* Keep the offline study visible. */ }
+        });
+    }
     private void clearOnline() {
         if (fetching!=null) fetching.cancel(true);
         onlineMatch=false;
@@ -197,6 +208,7 @@ public final class Session extends Application {
                         onlineKey=RemoteStudies.key(game,input.cards.length-2,path,role);
                         onlineMatch=true;
                         saved=hit.group;
+                        adaptive=null;
                         result=null;
                         error=null;
                     } else onlineStatus="No matching online study · using local analysis";
@@ -210,6 +222,15 @@ public final class Session extends Application {
                 });
             }
         });
+    }
+
+    void refreshDecision() {
+        if (!online || estimate || refine || replaying() || bubble || ending()!=null || seen==null
+                || (fetching!=null && !fetching.isDone())) return;
+        int path=line(),role=bookDecision();
+        Scenario game=game();
+        if (path>=0 && game.supports(seen.cards.length-2,path,role))
+            fetch(request,game,path,role,seen);
     }
 
     @Override public void onCreate() {
@@ -276,7 +297,9 @@ public final class Session extends Application {
         request++;
         saved=null;
         estimate=false;
+        refine=false;
         spot=s;
+        adaptive=null;
         result=null;
         seen=null;
         error=null;
@@ -300,6 +323,7 @@ public final class Session extends Application {
         if (thinking!=null) thinking.cancel(true);
         clearOnline();
         int generation=++request;
+        adaptive=null;
         result=null;
         saved=null;
         error=null;
@@ -309,22 +333,36 @@ public final class Session extends Application {
         boolean practice=!replaying();
         int path=line(), role=bookDecision();
         Scenario game=game();
-        boolean lookup=!estimate && path>=0 && game.supports(input.cards.length-2,path,role);
+        boolean lookup=!estimate && !refine && path>=0 && game.supports(input.cards.length-2,path,role);
         if (online && practice && lookup && !bubble) fetch(generation,game,path,role,input);
         notifyResult();
         Bubble icm=practice && bubble ? new Bubble(input,depth) : null;
+        boolean adapt=practice && !bubble && !estimate && input.opponents==1 && input.cards.length>=5;
         thinking=worker.submit(()->{
             try {
                 if (lookup) {
-                    TextureBook.Group group=book(game,input.cards.length-2,path,role).find(input.cards);
-                    if (group!=null && group.mixes.containsKey(Texture.holding(input.cards))) {
+                    try {
+                        TextureBook.Group group=book(game,input.cards.length-2,path,role).find(input.cards);
+                        if (group!=null && group.mixes.containsKey(Texture.holding(input.cards))) {
+                            main.post(()->{
+                                if (request==generation && !onlineMatch) { saved=group; notifyResult(); }
+                            });
+                            return;
+                        }
+                    } catch (IOException missing) {
+                        // A missing or invalid table still permits analysis of the known practice deal.
+                    }
+                }
+                if (Thread.currentThread().isInterrupted()) return;
+                if (adapt) {
+                    AdaptiveStudy.Result live=AdaptiveStudy.solve(input,game,path,role,model);
+                    if (live!=null) {
                         main.post(()->{
-                            if (request==generation && !onlineMatch) { saved=group; notifyResult(); }
+                            if (request==generation && !onlineMatch) { adaptive=live; notifyResult(); }
                         });
                         return;
                     }
                 }
-                if (Thread.currentThread().isInterrupted()) return;
                 if (engine==null) engine=new Strategy(getAssets().open("runtime/cache/preflop_eq169.bin"));
                 Strategy.Result r=engine.advise(input,model,practice,icm);
                 main.post(()->{
