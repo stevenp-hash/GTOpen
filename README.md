@@ -1,6 +1,6 @@
 # GTOpen
 
-**Android tournament practice** · This fork adds [GTOpen Coach](android/README.md) for foldable Android phones. Play an offline button-versus-big-blind drill or step through a completed PokerCraft tournament export. The Android estimates use a smaller model than the desktop solver described below.
+**Android** · This fork packages the GTOpen CPU server, models and web interface on ARM64 Android. [GTOpen Coach](android/README.md) adds tournament practice, a side-by-side layout and PokerCraft replay. Tap **Open GTOpen solver** to build and solve a tree. The quick coach estimates are separate.
 
 An open-source GTO solver for no-limit hold'em that runs on your own machine. It solves heads-up postflop trees exactly, with node locking, aggregate flop reports, turn and river reports and a view that shows why each hand bets. It solves preflop for 2 to 9 players with rake, antes, straddles and ICM, and it checks the hands you played against the solve. Player models built from online hand histories cover the exploitative side.
 

@@ -1890,6 +1890,21 @@ try {
   if (serverKeepsPositions && held2 && spotFingerprint(held2) === spotFingerprint(lastSpot)) {
     setPositionFields(held2.positions);
   }
+  // The Android practice table can send the start of a heads-up street.
+  // Keep the user's range editors and sizing choices. Never auto-run a solve.
+  if (navigator.userAgent.endsWith(' GTOpenAndroid')) {
+    $('share-item').style.display = 'none';
+    const study = /^#practice=((?:[2-9TJQKA][cdhs]){3,5}),([0-9.]+),([0-9.]+)$/.exec(location.hash);
+    if (study && !st?.tree && +study[2] > 0 && +study[3] > 0) {
+      await rangesReady;
+      await applySpotToSetup({
+        board: study[1], starting_pot: +study[2], effective_stack: +study[3],
+        positions: ['BB', 'BTN'], rake_pct: 0, rake_cap: 0,
+      }, { ranges: false });
+      showTab('setup');
+      history.replaceState(null, '', location.pathname);
+    }
+  }
   refreshSession();
   // initial status poll (startPolling reads at once)
   startPolling();

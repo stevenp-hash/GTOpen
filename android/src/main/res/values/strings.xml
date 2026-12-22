@@ -1,0 +1,6 @@
+<resources>
+    <string name="start_failed">Couldn’t start the solver. Go back and try again.</string>
+    <string name="preparing">Preparing GTOpen and the preflop models…</string>
+    <string name="starting">Starting GTOpen on this phone…</string>
+    <string name="coach_link">‹ Coach　 ·　 GTOpen　 /　 On-device CPU</string>
+</resources>

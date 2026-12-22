@@ -8,7 +8,7 @@ pub fn avail_mem_mb() -> Option<f64> {
     imp::avail_mem_mb()
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 mod imp {
     pub fn avail_mem_mb() -> Option<f64> {
         let s = std::fs::read_to_string("/proc/meminfo").ok()?;
@@ -60,7 +60,7 @@ mod imp {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(not(any(target_os = "linux", target_os = "android", windows)))]
 mod imp {
     pub fn avail_mem_mb() -> Option<f64> {
         None

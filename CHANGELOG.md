@@ -4,6 +4,7 @@ What changed in GTOpen, newest first, in plain words. The version you are runnin
 
 ## 1.65.0 - 2026-12-22
 
+- Run GTOpen’s CPU solver on an ARM64 Android phone. The six workspaces and preflop models are included in the APK.
 - Practise Hold’em tournament hands on Android with a table and coaching pane side by side. Compare chip value with a four-player bubble or review your decisions from a completed PokerCraft hand history.
 
 ## 1.64.1 - 2026-12-22

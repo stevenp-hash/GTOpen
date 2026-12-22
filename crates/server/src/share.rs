@@ -1462,6 +1462,9 @@ pub(crate) async fn set(
     State(state): State<Arc<AppState>>,
     Json(req): Json<SetRequest>,
 ) -> Result<Json<ShareStatus>, ApiError> {
+    if cfg!(target_os = "android") && req.on == Some(true) {
+        return Err(bad_request("The desktop contribution relay needs curl and is unavailable on Android."));
+    }
     let share = &state.share;
     let mut s = share.settings();
     if let Some(name) = &req.name {

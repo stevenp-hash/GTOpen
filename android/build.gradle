@@ -6,10 +6,51 @@ buildscript {
 apply plugin: 'com.android.application'
 repositories { google(); mavenCentral() }
 
-// Package just the solver's equity matrix. No network or desktop process at runtime.
-def matrix = tasks.register('bundleEquity', Copy) {
-    from('../cache/preflop_eq169.bin')
-    into(layout.buildDirectory.dir('generated/equity'))
+// Bundle the app and the shipped models, excluding private saves and research artifacts.
+def assetsDir = layout.buildDirectory.dir('generated/gtopen-assets')
+def runtimeAssets = tasks.register('runtimeAssets', Sync) {
+    from('..') {
+        include 'web/js/**', 'web/css/**', 'web/index.html', 'docs/**', 'CHANGELOG.md', 'LICENSE'
+        include 'cache/preflop_eq169.bin', 'cache/leaf_net_*.bin', 'cache/realization_fit.json'
+        include 'cache/archetypes.json', 'cache/contextual/ignition-nl10-reraise-v1.json'
+        include 'research/ignition-reraise/**', 'research/ignition-action-sizes/**'
+        include 'research/preflop-evolution/behavior/pass3/**'
+        into 'runtime'
+    }
+    into assetsDir
+}
+def emulatorBuild = providers.gradleProperty('emulatorBuild').isPresent()
+def abi = emulatorBuild ? 'x86_64' : 'arm64-v8a'
+def nativeDir = layout.buildDirectory.dir("generated/gtopen-libs-${abi}")
+def nativeServer = tasks.register('nativeServer', Exec) {
+    workingDir '..'
+    def arch = emulatorBuild ? 'x86_64' : 'aarch64'
+    def target = arch+'-linux-android'
+    def buildDir = file('../target/android')
+    def ndk = System.getenv('ANDROID_NDK_HOME') ?: new File(android.sdkDirectory,'ndk/28.2.13676358').path
+    def windows = System.getProperty('os.name').startsWith('Windows')
+    def host = windows ? 'windows' : System.getProperty('os.name').contains('Mac') ? 'darwin' : 'linux'
+    def bin = new File(ndk, "toolchains/llvm/prebuilt/${host}-x86_64/bin")
+    def compiler = new File(bin, windows ? 'clang.exe' : 'clang')
+    def out = new File(buildDir, "${target}/release/gto-server")
+    inputs.files(fileTree('../crates') { include '**/*.rs', '**/Cargo.toml' }, '../Cargo.toml', '../Cargo.lock')
+    inputs.files('../tools/datagen/mixes.json','../research/preflop-evolution/behavior/pass3/evidence-metadata.json',
+            '../cache/contextual/ignition-nl10-reraise-v1.json')
+    outputs.file(nativeDir.map { it.file(abi+'/libgtopen.so') })
+    environment 'CARGO_TARGET_DIR', buildDir.absolutePath
+    environment "CARGO_TARGET_${arch.toUpperCase(Locale.ROOT)}_LINUX_ANDROID_LINKER".toString(), compiler.absolutePath
+    environment "CC_${arch}_linux_android".toString(), new File(bin, target+'29-clang'+(windows?'.cmd':'')).absolutePath
+    environment "AR_${arch}_linux_android".toString(), new File(bin, windows?'llvm-ar.exe':'llvm-ar').absolutePath
+    environment 'RUSTFLAGS', "-C target-cpu=generic -C link-arg=--target=${target}29 -C link-arg=-Wl,-z,max-page-size=16384"
+    environment 'CARGO_PROFILE_RELEASE_STRIP', 'symbols'
+    commandLine 'cargo', 'build', '--release', '--locked', '--target', target, '-p', 'server', '--bin', 'gto-server'
+    doFirst {
+        if (!compiler.exists()) throw new GradleException('Set ANDROID_NDK_HOME to the installed Android NDK r28c or newer')
+    }
+    doLast {
+        if (!out.isFile()) throw new GradleException('Cannot package a solver without the Android binary')
+        copy { from out; into nativeDir.get().dir(abi); rename { 'libgtopen.so' } }
+    }
 }
 android {
     namespace 'org.gtopen.coach'
@@ -18,20 +59,30 @@ android {
         applicationId 'org.gtopen.coach'
         minSdk 29
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        versionCode 2
+        versionName '2.0'
+        ndk { abiFilters abi }
+        testInstrumentationRunner 'org.gtopen.coach.SolverSmoke'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/equity'))
+    sourceSets.main.assets.srcDir(assetsDir)
+    sourceSets.main.jniLibs.srcDir(nativeDir)
+    packaging.jniLibs {
+        useLegacyPackaging = true
+        keepDebugSymbols += ['**/libgtopen.so']
+    }
 }
 tasks.named('preBuild') {
-    dependsOn matrix
+    dependsOn runtimeAssets, nativeServer
     doFirst {
         if (file('../cache/preflop_eq169.bin').length() != 4 + 169 * 169 * 4)
             throw new GradleException('Restore cache/preflop_eq169.bin from the GTOpen repository')
+        ['v1','v2','v3','v4','3p_v1'].each { version ->
+            if (!file("../cache/leaf_net_${version}.bin").exists()) throw new GradleException("Missing net ${version}")
+        }
     }
 }
 

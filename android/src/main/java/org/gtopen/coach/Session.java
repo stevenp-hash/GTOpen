@@ -93,7 +93,7 @@ public final class Session extends Application {
         Bubble icm=practice && bubble ? new Bubble(input,depth) : null;
         thinking=worker.submit(()->{
             try {
-                if (engine==null) engine=new Strategy(getAssets().open("preflop_eq169.bin"));
+                if (engine==null) engine=new Strategy(getAssets().open("runtime/cache/preflop_eq169.bin"));
                 Strategy.Result r=engine.advise(input,model,practice,icm);
                 main.post(()->{
                     if (seen==input && range==model) { result=r; notifyResult(); }

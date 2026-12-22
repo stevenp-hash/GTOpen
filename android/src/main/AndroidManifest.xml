@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET"/>
     <application android:name=".Session" android:label="GTOpen Coach"
+        android:networkSecurityConfig="@xml/network"
         android:theme="@style/Coach" android:icon="@drawable/icon"
         android:allowBackup="false" android:fullBackupContent="false"
         android:dataExtractionRules="@xml/backup" android:resizeableActivity="true">
@@ -9,6 +11,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <activity android:name=".SolverActivity" android:exported="false" android:label="GTOpen Solver"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"/>
         <activity android:name=".TableActivity" android:label="GTOpen Table"
             android:taskAffinity="org.gtopen.coach.table" android:exported="false"
             android:launchMode="singleTask" />

@@ -1,6 +1,10 @@
 # GTOpen Coach for Android
 
-Play a practice hand with the table and advice side by side, or revisit your decisions from a completed GGPoker tournament. Everything runs locally. This is an independent study app.
+Tap **Open GTOpen solver** to run the original Rust CPU solver and browser interface on the phone. The APK includes Preflop Lab, Setup/Solve Postflop, Browse Postflop, Postflop Reports, My Hands and Practice, with the four heads-up networks, three-player network, equity data and player models. No desktop connection is required.
+
+The first launch copies the interface and model files to private app storage. Allow about 350 MB of free space. The solver runs while its screen is open. Save before leaving. Android can stop a process in the background. Start with a small river tree and monitor memory before trying larger solves. The phone uses up to four CPU threads. Desktop NVIDIA CUDA, desktop scripts, separate research archives and the opt-in curl contribution relay are unavailable. The APK contains no personal saves or third-party Range Lab charts.
+
+**Study board** opens the current practice board in postflop setup with the pot and stack at the start of that street. Review both player ranges and bet sizes before building a tree. Your actual hole cards are one combo in a range. The estimates on the coach screen are independent of the solver.
 
 ## On the Honor Magic V3
 
@@ -18,7 +22,7 @@ The reader expects a Poker Hand or GGPoker Hand header, seats in chips, blind po
 
 Unsupported formats, incomplete hands and invalid cards are skipped. Choose a single-board history with up to nine players. The limit is 12 MB of expanded text and 256 ZIP entries. Hands are held in memory and are cleared when the app process ends.
 
-[GGPoker’s Security & Ecology Policy, section 2](https://legal.ggpoker.com/network/security-ecology-policy/) prohibits live assistance during play. This app reads its own practice and replay windows only. It has no network, accessibility, overlay or third-party screen-capture permissions.
+[GGPoker’s Security & Ecology Policy, section 2](https://legal.ggpoker.com/network/security-ecology-policy/) prohibits live assistance during play. This app reads its own practice and replay windows only. The network permission lets the WebView access the bundled solver on loopback. The server requires a per-launch session cookie. There is no accessibility service, overlay or third-party screen capture.
 
 ## How to interpret a recommendation
 
@@ -29,10 +33,13 @@ Unsupported formats, incomplete hands and invalid cards are skipped. Choose a si
 
 ## Build and check
 
-Use JDK 21, Android SDK 36 and Build Tools 35.0.0. Keep the repository’s equity file one directory above this project under `cache`. From `android` run the following.
+Use the GTOpen repository, JDK 21, Android SDK 36, Build Tools 35.0.0, NDK r28c and Rust 1.98 or newer with the ARM64 Android target. Set ANDROID_NDK_HOME if the NDK is outside the SDK. From `android` run the following.
 
 ```powershell
+rustup target add aarch64-linux-android
 .\gradlew.bat coachChecks assembleDebug lintDebug
 ```
 
 The debug APK is `build/outputs/apk/debug/GTOpenCoach-debug.apk`. It targets Android 16 and supports Android 10 or later. The checks cover all five-card hand counts, sampled seven-card rankings, chip conservation, prices, equity, tournament payouts, text and ZIP imports and synthetic glyphs. They run on the JVM. Hardware verification should also cover folding, dragging the divider, both task orders and the device’s rendered suits.
+
+On a clean x86-64 test emulator, add the Rust `x86_64-linux-android` target and use `-PemulatorBuild` for both `assembleDebug` and `assembleDebugAndroidTest`. Install the two matching APKs and run `adb shell am instrument -w org.gtopen.coach.test/org.gtopen.coach.SolverSmoke` to check OCR, the six tabs, models, a short river solve and node actions. Omit the emulator flag for the V3.

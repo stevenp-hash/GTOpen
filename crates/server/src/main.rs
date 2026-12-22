@@ -6783,7 +6783,9 @@ async fn main() {
         hands: Default::default(),
         share: Default::default(),
     });
-    share::start(state.clone());
+    if !cfg!(target_os = "android") {
+        share::start(state.clone());
+    }
 
     // The UI is a no-build set of ES modules; without a Cache-Control the
     // browser heuristically caches them for a while and users run stale JS
@@ -6940,11 +6942,47 @@ async fn main() {
         .layer(axum::middleware::map_response(no_cache))
         .with_state(state);
 
+    // On Android the packaged server belongs to one WebView. Require a
+    // per-launch capability on every route, including the static files.
+    let mobile = cfg!(target_os = "android") || std::env::var_os("GTOPEN_MOBILE").is_some();
+    let app = if mobile {
+        let mut key = String::new();
+        if std::io::stdin().read_line(&mut key).is_err() || key.trim().len() != 64 {
+            return;
+        }
+        let cookie = format!("gtopen_session={}", key.trim());
+        // The pipe closes when Android removes the owning application.
+        std::thread::spawn(|| {
+            let mut line = String::new();
+            let _ = std::io::stdin().read_line(&mut line);
+            std::process::exit(0);
+        });
+        app.layer(axum::middleware::from_fn(
+            move |req: axum::extract::Request, next: axum::middleware::Next| {
+                use axum::http::header::{COOKIE, HOST, ORIGIN};
+                let headers = req.headers();
+                let allowed = headers.get(COOKIE).and_then(|v| v.to_str().ok())
+                    .is_some_and(|v| v.split(';').any(|part| part.trim() == cookie))
+                    && headers.get(ORIGIN).is_none_or(|origin| {
+                        headers.get(HOST).and_then(|v| v.to_str().ok())
+                            .is_some_and(|host| origin == format!("http://{host}").as_str())
+                    });
+                async move {
+                    if !allowed {
+                        return Err(StatusCode::FORBIDDEN);
+                    }
+                    Ok(next.run(req).await)
+                }
+            },
+        ))
+    } else {
+        app
+    };
     let port: u16 = std::env::var("PORT")
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(3737);
-    let host = std::env::var("GTOPEN_HOST").ok();
+    let host = if mobile { None } else { std::env::var("GTOPEN_HOST").ok() };
     let addr = match bind_addr(host.as_deref(), port) {
         Ok(addr) => addr,
         Err(error) => {
@@ -6958,15 +6996,18 @@ async fn main() {
              this port can run solves, change locks, write saves and read docs/ and research/."
         );
     }
-    let shown = browser_addr(addr);
-    println!("GTO solver running at http://{shown}");
     let listener = match tokio::net::TcpListener::bind(addr).await {
         Ok(listener) => listener,
+        Err(_) if mobile && port != 0 => tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await.expect("no available loopback port"),
         Err(error) => {
             eprintln!("cannot bind {addr}: {error}");
             std::process::exit(1);
         }
     };
+    let shown = browser_addr(listener.local_addr().expect("bound listener"));
+    println!("GTO solver running at http://{shown}");
+    let _ = std::io::Write::flush(&mut std::io::stdout());
     if let Err(error) = axum::serve(listener, app).await {
         eprintln!("server error: {error}");
         std::process::exit(1);

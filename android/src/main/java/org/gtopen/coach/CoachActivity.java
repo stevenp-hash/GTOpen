@@ -34,6 +34,13 @@ public final class CoachActivity extends Pane {
         output=group(analysis,false,SURFACE);
         output.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         advice();
+        space(controls,10);
+        LinearLayout solver=group(controls,true,0);
+        button(solver,"Open GTOpen solver",true,()->startActivity(new Intent(this,SolverActivity.class)));
+        if (!session.replaying() && session.spot.cards.length>=5 && session.ending()==null) {
+            button(solver,"Study board",false,()->startActivity(
+                    new Intent(this,SolverActivity.class).putExtra("board",true)));
+        }
         space(controls,14);
         LinearLayout actions=group(controls,true,0);
         if (!session.separate) button(actions,"Split table",false,this::split);
