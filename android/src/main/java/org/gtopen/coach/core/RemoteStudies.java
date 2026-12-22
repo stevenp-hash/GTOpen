@@ -1,18 +1,15 @@
 package org.gtopen.coach.core;
 
 import java.io.*;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.FileTime;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
-import javax.net.ssl.HttpsURLConnection;
 
-/** One background reader per app. Only the catalogue and content hashes leave the device. */
+/** One background reader per app. Requests are scoped to the private study catalogue. */
 public final class RemoteStudies {
-    private static final String HOST="https://raw.githubusercontent.com/stevenp-hash/GTOpen/codex/android-tournament-coach/android/packs/online/";
     private static final String INDEX="index.tsv";
     private static final int MAX_INDEX=512<<10, MAX_PAGE=(4<<20)+65536;
     private static final long REFRESH_MS=60*60*1000L;
@@ -24,10 +21,11 @@ public final class RemoteStudies {
     private Map<String,PackStore.Item> index;
     private long nextRefresh;
 
-    public RemoteStudies(File dir) { this(dir,RemoteStudies::open,12L<<20); }
-    RemoteStudies(File dir,PackStore.Assets source,long budget) {
+    public RemoteStudies(File dir,PackStore.Assets privateSource) { this(dir,privateSource,12L<<20); }
+    RemoteStudies(File dir,PackStore.Assets privateSource,long budget) {
         this.dir=dir.toPath();
-        this.source=source;
+        Objects.requireNonNull(privateSource);
+        source=name->privateSource.open("online/"+name);
         this.budget=budget;
     }
     public static String key(Scenario game,int street,int line,int role) {
@@ -45,22 +43,6 @@ public final class RemoteStudies {
             TextureBook.Group g=page.find(cards);
             group=g!=null && g.mixes.containsKey(Texture.holding(cards)) ? g : null;
         }
-    }
-    private static InputStream open(String name) throws IOException {
-        HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+name).openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setUseCaches(false);
-        c.setConnectTimeout(5500);
-        c.setReadTimeout(7500);
-        c.setRequestProperty("Accept-Encoding","identity");
-        try {
-            if (c.getResponseCode()!=200) throw new IOException("Study unavailable");
-            return new FilterInputStream(c.getInputStream()) {
-                @Override public void close() throws IOException {
-                    try { super.close(); } finally { c.disconnect(); }
-                }
-            };
-        } catch (IOException e) { c.disconnect(); throw e; }
     }
     private static byte[] read(InputStream stream,int limit) throws IOException {
         try (InputStream in=stream) {

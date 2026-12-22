@@ -7,7 +7,7 @@ import java.util.*;
 import java.util.regex.Pattern;
 import java.util.zip.*;
 
-/** An indexed, private ZIP. Only the current decision page is retained in memory. */
+/** An indexed, private ZIP or a single study with lazily fetched decision pages. */
 public final class ExpandedBook implements Closeable {
     private static final String INDEX="index.tsv", SAVED="expanded-study.zip";
     private static final int MAX_ARCHIVE=512<<20, MAX_PAGES=150000, MAX_INDEX=64<<20, MAX_PAGE=8<<20;
@@ -92,10 +92,33 @@ public final class ExpandedBook implements Closeable {
 
     private final ZipFile zip;
     private final Path example;
+    interface Fetch { byte[] page(Page page) throws IOException; }
+    private Fetch fetch;
     public final boolean imported;
     public final List<Model> models;
     public final int pages;
 
+    static Page onlinePage(String[] f) throws IOException {
+        try { return new Page(f,label(f[3],256)); }
+        catch (IllegalArgumentException e) { throw new IOException("Invalid study board",e); }
+    }
+    ExpandedBook(String title,List<Page> entries,Fetch fetch) throws IOException {
+        this.fetch=fetch;
+        zip=null; example=null; imported=false;
+        pages=entries.size();
+        check(pages>0 && pages<=MAX_PAGES);
+        Model model=new Model(label(title,320));
+        Set<Integer> ids=new HashSet<>();
+        Set<String> labels=new HashSet<>();
+        for (Page p:entries) {
+            check(ids.add(p.id) && labels.add(p.street+"\t"+p.texture));
+            model.streets.computeIfAbsent(p.street,k->new ArrayList<>()).add(p);
+        }
+        models=Collections.singletonList(model);
+    }
+    static void validate(Path archive) throws IOException {
+        try (ExpandedBook checked=new ExpandedBook(archive,false,(i,n)->{})) { check(checked.pages>0); }
+    }
     private ExpandedBook(Path path,boolean bundled,Progress validation) throws IOException {
         check(Files.size(path)>0 && Files.size(path)<=MAX_ARCHIVE);
         example=bundled ? path : null;
@@ -156,12 +179,12 @@ public final class ExpandedBook implements Closeable {
     private static void check(boolean valid) throws IOException {
         if (!valid) throw new IOException("Invalid strategy data");
     }
-    private static String label(String s,int max) throws IOException {
+    static String label(String s,int max) throws IOException {
         check(!s.trim().isEmpty() && s.length()<=max);
         for (int i=0;i<s.length();i++) check(!Character.isISOControl(s.charAt(i)));
         return s;
     }
-    private static int integer(String s,int min,int max) throws IOException {
+    static int integer(String s,int min,int max) throws IOException {
         check(!s.isEmpty() && s.length()<=10 && (s.length()==1 || s.charAt(0)!='0'));
         long value=0;
         for (int i=0;i<s.length();i++) {
@@ -179,15 +202,21 @@ public final class ExpandedBook implements Closeable {
         return v;
     }
 
-    private interface Row { void accept(String[] fields) throws IOException; }
+    interface Row { void accept(String[] fields) throws IOException; }
     private void rows(String name,int maxRows,Row sink) throws IOException {
         ZipEntry entry=zip.getEntry(name);
         check(entry!=null);
+        rows(zip.getInputStream(entry),entry.getSize(),entry.getCrc(),maxRows,sink);
+    }
+    static void rows(byte[] data,int maxRows,Row sink) throws IOException {
+        rows(new ByteArrayInputStream(data),data.length,-1,maxRows,sink);
+    }
+    private static void rows(InputStream stream,long size,long expected,int maxRows,Row sink) throws IOException {
         CRC32 crc=new CRC32();
         // Validate actual inflated bytes and bound each line before decoding strings.
-        try (InputStream raw=zip.getInputStream(entry);
+        try (InputStream raw=stream;
              InputStream bounded=new FilterInputStream(raw) {
-                 long left=entry.getSize();
+                 long left=size;
                  int width;
                  @Override public int read(byte[] data,int offset,int length) throws IOException {
                      int n=super.read(data,offset,length);
@@ -207,12 +236,18 @@ public final class ExpandedBook implements Closeable {
                 check(++count<=maxRows);
                 sink.accept(row.split("\t",-1));
             }
-            check(count>0 && crc.getValue()==entry.getCrc());
+            check(count>0 && (expected==-1 || crc.getValue()==expected));
         }
     }
     public Decisions read(Page page) throws IOException {
         Decisions data=new Decisions();
-        rows(page.id+".tsv",100000,data::add);
+        if (zip!=null) rows(page.id+".tsv",100000,data::add);
+        else {
+            if (fetch==null) throw new IOException("Study closed");
+            byte[] bytes=fetch.page(page);
+            check(bytes.length<=MAX_PAGE);
+            rows(bytes,100000,data::add);
+        }
         for (Map<String,Decision> seat:data.seats.values())
             for (Decision d:seat.values()) check(d.mixes.containsKey("*"));
         return data;
@@ -260,7 +295,8 @@ public final class ExpandedBook implements Closeable {
         catch (IOException|RuntimeException e) { Files.deleteIfExists(temp); throw e; }
     }
     @Override public void close() throws IOException {
-        try { zip.close(); }
+        fetch=null;
+        try { if (zip!=null) zip.close(); }
         finally { if (example!=null) Files.deleteIfExists(example); }
     }
 }

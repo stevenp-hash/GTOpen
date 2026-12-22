@@ -13,38 +13,162 @@ import java.util.function.IntConsumer;
 import org.gtopen.coach.core.*;
 import org.gtopen.coach.core.ExpandedBook.*;
 
-/** Browse a completed study one decision at a time. No solver or network access. */
+/** Browse locally by default. A private study requests one decision page at a time. */
 public final class ExpandedActivity extends Pane {
     private static final int IMPORT=17;
-    // Keep lengthy ZIP checks off the UI and card-recognition threads, including across rotation.
+    // A slow connection must never delay a return to the local study.
     private static final ExecutorService IO=Executors.newSingleThreadExecutor();
+    private static final ExecutorService WEB=Executors.newSingleThreadExecutor();
     private ExpandedBook book;
     private Decisions decisions;
-    private int model,street=3,texture,request;
+    private volatile int request;
+    private int model,street=3,texture;
     private String actor="", history="Start", hand="", progress, error;
+    private boolean browsing;
+    private String studyTitle,textureName;
+    private OnlineExpanded online;
+    private List<OnlineExpanded.Study> studies=Collections.emptyList();
+    private Runnable retry;
+    private AlertDialog dialog;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         if (state!=null) {
             model=state.getInt("model"); street=state.getInt("street"); texture=state.getInt("texture");
             actor=state.getString("actor",""); history=state.getString("history","Start"); hand=state.getString("hand","");
+            browsing=state.getBoolean("online");
+            studyTitle=state.getString("study");
+            textureName=state.getString("textureName");
         }
-        open(null);
+        if (browsing) catalogue(); else open(null);
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("model",model); state.putInt("street",street); state.putInt("texture",texture);
         state.putString("actor",actor); state.putString("history",history); state.putString("hand",hand);
+        state.putBoolean("online",browsing);
+        state.putString("study",studyTitle);
+        state.putString("textureName",textureName);
     }
     @Override protected void onDestroy() {
         request++;
-        release(book);
+        if (dialog!=null) dialog.dismiss();
+        release(book,browsing);
         super.onDestroy();
     }
-    private static void release(ExpandedBook old) {
-        if (old!=null) IO.execute(()->{ try { old.close(); } catch (IOException ignored) {} });
+    private static void release(ExpandedBook old,boolean web) {
+        if (old!=null) (web?WEB:IO).execute(()->{ try { old.close(); } catch (IOException ignored) {} });
     }
     @Override public void advice() {}
+
+    private void resetChoice() {
+        model=texture=0; street=3; actor=hand=""; history="Start"; textureName=null;
+    }
+    private void clearBook() {
+        request++;
+        release(book,browsing);
+        book=null; decisions=null; retry=null; progress=error=null;
+        scroll.scrollTo(0,0);
+    }
+    private void local() {
+        clearBook();
+        browsing=false;
+        online=null; studies=Collections.emptyList(); studyTitle=null;
+        resetChoice();
+        open(null);
+    }
+    private void connect() {
+        if (!session.privateStudies.connected()) {
+            dialog=new AlertDialog.Builder(this).setTitle("Online strategies")
+                    .setMessage("Connect to the private study library on the coach screen. You can keep using local studies without a connection.")
+                    .setPositiveButton("Back to coach",(d,i)->finish()).setNegativeButton("Cancel",null).show();
+            return;
+        }
+        dialog=new AlertDialog.Builder(this).setTitle("Online strategies")
+                .setMessage("Browse the private study library. The service receives requests for its catalogue and the study and page files you choose. Your cards, hand histories and imported ZIP stay on this device.")
+                .setPositiveButton("Browse online",(d,i)->{resetChoice(); catalogue();})
+                .setNegativeButton("Cancel",null).show();
+    }
+    private void failed(int token,String message,Runnable again) {
+        if (token!=request) return;
+        progress=null;
+        error=message;
+        retry=again;
+        changed();
+    }
+    private void catalogue() {
+        clearBook();
+        browsing=true;
+        online=null;
+        studies=Collections.emptyList();
+        if (!session.privateStudies.connected()) { changed(); return; }
+        int token=request;
+        progress="Opening private study library…";
+        changed();
+        WEB.execute(()->{
+            if (request!=token) return;
+            try {
+                OnlineExpanded client=new OnlineExpanded(getCacheDir(),session.privateStudies);
+                List<OnlineExpanded.Study> list=client.catalogue();
+                if (list.isEmpty()) throw new IOException("Empty study catalogue");
+                session.main.post(()->{
+                    if (request!=token) return;
+                    progress=null;
+                    online=client;
+                    studies=list;
+                    if (studyTitle!=null) {
+                        for (OnlineExpanded.Study s:list) if (s.title.equals(studyTitle)) {
+                            load(s,true);
+                            return;
+                        }
+                        studyTitle=null;
+                        error="That scenario is no longer listed. Choose another study.";
+                    }
+                    changed();
+                    if (hasWindowFocus() && !isFinishing() && session.privateStudies.connected()) chooseStudy();
+                });
+            } catch (IOException | RuntimeException e) {
+                session.main.post(()->failed(token,"Couldn’t load the private catalogue. Check your connection or return to local studies.",this::catalogue));
+            }
+        });
+    }
+    private void chooseStudy() {
+        String[] labels=new String[studies.size()];
+        for (int i=0;i<labels.length;i++) {
+            OnlineExpanded.Study s=studies.get(i);
+            labels[i]=s.title+"  ·  "+s.pages+" pages";
+        }
+        choices("Online scenario",labels,i->load(studies.get(i),false));
+    }
+    private void load(OnlineExpanded.Study study,boolean restore) {
+        clearBook();
+        if (!restore) resetChoice();
+        studyTitle=study.title;
+        if (!session.privateStudies.connected()) { changed(); return; }
+        int token=request;
+        OnlineExpanded client=online;
+        progress="Opening "+study.title+"…";
+        changed();
+        WEB.execute(()->{
+            if (request!=token) return;
+            try {
+                ExpandedBook loaded=client.open(study);
+                session.main.post(()->{
+                    if (request!=token) { release(loaded,true); return; }
+                    book=loaded;
+                    model=0;
+                    progress=null;
+                    int page=0;
+                    List<Page> choices=pages();
+                    if (textureName!=null) for (int i=0;i<choices.size();i++)
+                        if (textureName.equals(choices.get(i).texture)) { page=i; break; }
+                    select(street,page);
+                });
+            } catch (IOException | RuntimeException e) {
+                session.main.post(()->failed(token,"Couldn’t open that study. Try another scenario or use your local library.",()->load(study,true)));
+            }
+        });
+    }
 
     private void picker() {
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
@@ -57,7 +181,7 @@ public final class ExpandedActivity extends Pane {
     private void open(Uri uri) {
         int token=++request;
         progress=uri==null ? "Opening offline study…" : "Copying your ZIP…";
-        error=null;
+        error=null; retry=null;
         changed();
         IO.execute(()->{
             try {
@@ -75,12 +199,10 @@ public final class ExpandedActivity extends Pane {
                     }
                 }
                 session.main.post(()->{
-                    if (token!=request) { release(loaded); return; }
-                    release(book);
+                    if (token!=request) { release(loaded,false); return; }
+                    release(book,false);
                     book=loaded;
-                    if (uri!=null || model>=book.models.size()) {
-                        model=texture=0; street=3; actor=hand=""; history="Start";
-                    }
+                    if (uri!=null || model>=book.models.size()) resetChoice();
                     progress=null;
                     select(street,texture);
                 });
@@ -106,32 +228,39 @@ public final class ExpandedActivity extends Pane {
         int token=++request;
         ExpandedBook library=book;
         Page page=pages().get(texture);
-        error=null;
+        boolean web=browsing;
+        textureName=page.texture;
+        error=null; retry=null;
         decisions=null;
         changed();
         scroll.scrollTo(0,0);
-        IO.execute(()->{
+        if (web && !session.privateStudies.connected()) return;
+        (web?WEB:IO).execute(()->{
+            if (token!=request) return;
             try {
                 Decisions data=library.read(page);
                 session.main.post(()->{
                     if (request==token) { decisions=data; changed(); }
                 });
             } catch (IOException | RuntimeException e) {
-                session.main.post(()->{
-                    if (request==token) { error="Unable to read this decision page."; changed(); }
-                });
+                session.main.post(()->failed(token,web?"Couldn’t load this online page. Check your connection or switch to local studies.":
+                        "Unable to read this decision page.",()->select(street,texture)));
             }
         });
     }
     private void explain() {
-        new AlertDialog.Builder(this).setTitle("Solve details")
+        dialog=new AlertDialog.Builder(this).setTitle("Solve details")
                 .setMessage("The selected betting round is solved with fixed example ranges and at most one raise. Other streets check through. This study uses chip EV without ICM.\n\n"+
                         "Each mix describes a board texture after the actions shown. Compare the whole range with a hand group. Kickers and blockers can change play on a specific board. Max gap describes the source solves, before grouping.\n\n"+
-                        "Import strategy ZIP opens a local file up to 512 MiB. The app verifies every page before replacing the previous import. The library stays private on this device.")
+                        "Online strategies requests catalogue, study and page files from your private study library. Your cards and hand histories stay on this phone.\n\n"+
+                        "Import strategy ZIP opens a local file up to 512 MiB. The app verifies every page before replacing the previous import. Switching to online studies preserves this copy.")
                 .setPositiveButton("OK",null).show();
     }
     private void choices(String title,String[] options,IntConsumer pick) {
-        new AlertDialog.Builder(this).setTitle(title).setItems(options,(dialog,i)->pick.accept(i)).show();
+        int token=request;
+        dialog=new AlertDialog.Builder(this).setTitle(title).setItems(options,(d,i)->{
+            if (request==token) pick.accept(i);
+        }).show();
     }
     private void chooser(LinearLayout parent,String title,String selected,Runnable open) {
         text(parent,title,12,DIM,true);
@@ -140,12 +269,13 @@ public final class ExpandedActivity extends Pane {
         space(parent,12);
     }
     private void navigation(LinearLayout controls) {
-        text(controls,(book.imported?"Imported library":"Included examples")+"  ·  "+book.pages+" pages",13,MINT,true);
+        text(controls,(browsing?"Online study":book.imported?"Imported library":"Included examples")+"  ·  "+book.pages+" pages",13,MINT,true);
         space(controls,12);
         chooser(controls,"Scenario",scenario().title,()->{
+            if (browsing) { chooseStudy(); return; }
             String[] options=new String[book.models.size()];
             for (int i=0;i<options.length;i++) options[i]=book.models.get(i).title;
-            choices("Scenario",options,i->{model=i;select(street,0);});
+            choices("Scenario",options,i->{resetChoice();model=i;select(street,0);});
         });
         LinearLayout streets=group(controls,true,0);
         for (int n:new int[]{3,4,5}) if (!scenario().pages(n).isEmpty())
@@ -227,11 +357,37 @@ public final class ExpandedActivity extends Pane {
     }
     @Override public void changed() {
         heading("Expanded strategies","CHIP EV");
+        if (browsing) {
+            LinearLayout sources=group(body,true,0);
+            button(sources,"Back to local",false,this::local);
+            if (!session.privateStudies.connected()) {
+                button(sources,"Back to coach",true,this::finish);
+                space(body,12);
+                text(body,"Connect to the private study library on the coach screen to continue online.",14,GOLD,false);
+                return;
+            }
+            if (progress==null) button(sources,"Reload studies",false,this::catalogue);
+            space(body,12);
+        }
         if (progress!=null) {
             text(body,progress,15,MINT,true);
             return;
         }
         if (error!=null) { text(body,error,14,GOLD,false); space(body,12); }
+        if (retry!=null) {
+            button(group(body,true,0),"Try again",true,retry);
+            space(body,12);
+        }
+        if (browsing && book==null) {
+            if (!studies.isEmpty()) {
+                text(body,"Private study library  ·  "+studies.size()+" scenarios",14,MINT,true);
+                space(body,10);
+                button(group(body,true,0),"Choose online scenario",true,this::chooseStudy);
+                space(body,10);
+            }
+            button(group(body,true,0),"Back to coach",false,this::finish);
+            return;
+        }
         LinearLayout controls=body, results=body;
         if (book!=null && getResources().getConfiguration().screenWidthDp>=600) {
             LinearLayout pair=group(body,true,0);
@@ -240,16 +396,23 @@ public final class ExpandedActivity extends Pane {
             space(pair,12);
             results=group(pair,false,0); stretch(results);
         }
+        if (!browsing) {
+            button(group(controls,true,0),"Online strategies",false,this::connect);
+            space(controls,12);
+        }
         if (book!=null) navigation(controls);
         text(controls,"One betting round  ·  Other streets check through\nFixed ranges  ·  At most one raise  ·  No ICM",13,DIM,false);
         space(controls,10);
-        button(group(controls,true,0),"Import strategy ZIP",false,this::picker);
-        space(controls,6);
+        if (!browsing) {
+            button(group(controls,true,0),"Import strategy ZIP",false,this::picker);
+            space(controls,6);
+        }
         LinearLayout footer=group(controls,true,0);
         button(footer,"Back to coach",false,this::finish);
         button(footer,"Solve details",false,this::explain);
         space(controls,14);
         if (decisions!=null) results(results);
-        else if (book!=null && error==null) text(results,"Reading decisions…",14,DIM,false);
+        else if (book!=null && error==null)
+            text(results,browsing?"Loading selected page…":"Reading decisions…",14,DIM,false);
     }
 }

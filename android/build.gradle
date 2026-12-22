@@ -20,6 +20,12 @@ def runtimeAssets = tasks.register('runtimeAssets', Sync) {
     into assetsDir
 }
 def emulatorBuild = providers.gradleProperty('emulatorBuild').isPresent()
+def studyRepo = providers.gradleProperty('studyRepo').getOrElse('')
+def studyId = providers.gradleProperty('studyId').getOrElse('')
+if (studyRepo || studyId) {
+    if (!(studyRepo ==~ /[a-zA-Z0-9-]{1,39}\/[a-zA-Z0-9_-]{1,100}/) || !(studyId ==~ /[1-9][0-9]{0,17}/))
+        throw new GradleException('Specify both a valid private study repository and its numeric ID')
+}
 def abi = emulatorBuild ? 'x86_64' : 'arm64-v8a'
 def nativeDir = layout.buildDirectory.dir("generated/gtopen-libs-${abi}")
 def nativeServer = tasks.register('nativeServer', Exec) {
@@ -60,10 +66,16 @@ android {
         applicationId 'org.gtopen.coach'
         minSdk 29
         targetSdk 36
-        versionCode 6
-        versionName '6.0'
+        versionCode 7
+        versionName '7.0'
+        buildConfigField 'String', 'STUDY_REPO', '"'+studyRepo+'"'
+        buildConfigField 'String', 'STUDY_ID', '"'+studyId+'"'
         ndk { abiFilters abi }
         testInstrumentationRunner 'org.gtopen.coach.SolverSmoke'
+    }
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        debug { debuggable = false }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

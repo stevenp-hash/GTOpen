@@ -5,8 +5,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.file.attribute.FileTime;
 import java.util.*;
+import java.util.zip.GZIPOutputStream;
 
-/** Exercise the real catalogue and study pages with a local transport, including offline retries. */
+/** Offline transport checks. Pass a local private catalogue directory to main for an additional full audit. */
 final class RemoteStudiesChecks {
     private static final String INDEX="index.tsv";
     private static final Scenario BTN=new Scenario(6,8,20,false);
@@ -29,21 +30,66 @@ final class RemoteStudiesChecks {
         return index.get(key).hash+".gtz";
     }
 
+    private static Map<String,byte[]> fixture() throws IOException {
+        Map<String,byte[]> files=new HashMap<>();
+        StringBuilder rows=new StringBuilder();
+        int probability=230;
+        for (Scenario game:new Scenario[]{BTN,LATE,THREE}) {
+            String key=RemoteStudies.key(game,3,0,2);
+            String row="Ace-high · Rainbow · Dry\t\t135\t*\t360\t1\tAs7h2d\tTop pair\t"+probability+"\t1\tAs7h2d\n";
+            probability+=200;
+            ByteArrayOutputStream out=new ByteArrayOutputStream();
+            try (GZIPOutputStream zip=new GZIPOutputStream(out)) {
+                zip.write((key+"\n").getBytes(StandardCharsets.US_ASCII));
+                zip.write(TextureCodec.encode(row.getBytes(StandardCharsets.UTF_8)));
+            }
+            byte[] page=out.toByteArray();
+            var digest=PackStore.digest();
+            digest.update(page);
+            String hash=PackStore.hex(digest);
+            files.put(hash+".gtz",page);
+            rows.append(key).append('\t').append(page.length).append('\t').append(hash).append('\n');
+        }
+        files.put(INDEX,rows.toString().getBytes(StandardCharsets.US_ASCII));
+        return files;
+    }
+    private static void audit(Path data) throws IOException {
+        var index=RemoteStudies.parse(Files.readAllBytes(data.resolve(INDEX)));
+        Set<String> reachable=new HashSet<>(), models=new HashSet<>();
+        for (int depth:Scenario.DEPTHS) for (int a=0;a<Scenario.BB;a++) for (int b=a+1;b<=Scenario.BB;b++)
+            for (boolean three:new boolean[]{false,true}) {
+                Scenario game=new Scenario(a,b,depth,three);
+                for (int street=3;street<=5;street++) for (int line:game.lines(street))
+                    for (int role:TextureBook.decisions(street,line))
+                        reachable.add(RemoteStudies.key(game,street,line,role));
+            }
+        for (var entry:index.entrySet()) {
+            PackStore.Item item=entry.getValue();
+            String key=entry.getKey();
+            check(reachable.contains(key),"Unknown study "+key);
+            models.add(key.substring(0,key.indexOf('/')));
+            RemoteStudies.decode(key,item,Files.readAllBytes(data.resolve(item.hash+".gtz")));
+        }
+        for (String key:reachable) if (models.contains(key.substring(0,key.indexOf('/'))))
+            check(index.containsKey(key),"Incomplete model, missing "+key);
+        System.out.printf("Verified %d private study models and %d/%d reachable pages%n",
+                models.size(),index.size(),reachable.size());
+    }
+
     static void run() throws IOException {
         Path dir=Files.createTempDirectory("studies-");
         try {
-            Path data=Path.of("packs","online");
-            byte[] manifest=Files.readAllBytes(data.resolve(INDEX));
+            Map<String,byte[]> data=fixture();
+            byte[] manifest=data.get(INDEX);
             Map<String,PackStore.Item> index=RemoteStudies.parse(manifest);
-            for (var entry:index.entrySet()) {
-                PackStore.Item item=entry.getValue();
-                RemoteStudies.decode(entry.getKey(),item,Files.readAllBytes(data.resolve(item.hash+".gtz")));
-            }
             List<String> requested=new ArrayList<>();
-            PackStore.Assets host=file->{
-                check(file.equals(INDEX) || file.matches("[0-9a-f]{64}\\.gtz"),"requests contain only public IDs");
+            PackStore.Assets host=path->{
+                check(path.equals("online/index.tsv") || path.matches("online/[0-9a-f]{64}\\.gtz"),
+                        "unexpected study route "+path);
+                String file=path.substring("online/".length());
                 requested.add(file);
-                return Files.newInputStream(data.resolve(file));
+                if (!data.containsKey(file)) throw new FileNotFoundException(file);
+                return new ByteArrayInputStream(data.get(file));
             };
             String late=RemoteStudies.key(LATE,3,0,2), three=RemoteStudies.key(THREE,3,0,2);
             check(BTN.id.equals(LATE.id) && !late.equals(BUTTON),"dedicated button profile");
@@ -66,11 +112,11 @@ final class RemoteStudiesChecks {
             check(alternate.cached && alternate.group.label().equals(hit.group.label()),"match by texture");
             check(studies.find(BTN,0,2,cards("5h 6s 2h 2d 2s")).group==null,"unsupported board");
             check(requested.size()==2,"cached table required another request");
-            studies.find(LATE,0,2,HERO);
+            check(studies.find(LATE,0,2,HERO).group.mixes.get("Top pair").permille==430,"wrong late model");
             check(requested.get(2).equals(name(index,late)),"late opener never reuses button table");
             Files.setLastModifiedTime(dir.resolve(name(index,late)),FileTime.fromMillis(1000));
             studies.find(BTN,0,2,HERO);
-            studies.find(THREE,0,2,HERO);
+            check(studies.find(THREE,0,2,HERO).group.mixes.get("Top pair").permille==630,"wrong three-bet model");
             check(Files.exists(dir.resolve(buttonFile)) && !Files.exists(dir.resolve(name(index,late))),
                     "evict least recently used table");
             try (var files=Files.list(dir)) {
@@ -78,17 +124,17 @@ final class RemoteStudiesChecks {
             }
             PackStore.Assets offline=file->{ throw new IOException("offline"); };
             Files.setLastModifiedTime(dir.resolve(INDEX),FileTime.fromMillis(1000));
-            check(new RemoteStudies(dir.toFile(),offline,budget).find(BTN,0,2,HERO).cached,"offline startup");
+            check(new RemoteStudies(dir.toFile(),offline).find(BTN,0,2,HERO).cached,"offline startup");
             Files.write(dir.resolve(buttonFile),new byte[]{1,2,3});
             check(!studies.find(BTN,0,2,HERO).cached,"repair bad cache from verified source");
-            byte[] packed=Files.readAllBytes(data.resolve(buttonFile));
+            byte[] packed=data.get(buttonFile).clone();
             reject(()->RemoteStudies.decode(late,index.get(BUTTON),packed));
             packed[packed.length-1]^=1;
             reject(()->RemoteStudies.decode(BUTTON,index.get(BUTTON),packed));
             reject(()->RemoteStudies.parse("bad row".getBytes(StandardCharsets.US_ASCII)));
             reject(()->RemoteStudies.parse(new byte[512*1024+1]));
             check(!Files.exists(dir.resolve("incoming.part")),"no incomplete cache entries");
-            System.out.println("Verified "+index.size()+" online tables, model separation, local matching and cache eviction");
+            System.out.println("Verified private study routes, model separation, local matching and cache eviction");
         } finally {
             try (var files=Files.list(dir)) {
                 for (Path path:files.toList()) Files.deleteIfExists(path);
@@ -96,5 +142,8 @@ final class RemoteStudiesChecks {
             Files.deleteIfExists(dir);
         }
     }
-    public static void main(String[] args) throws IOException { run(); }
+    public static void main(String[] args) throws IOException {
+        run();
+        for (String dir:args) audit(Path.of(dir));
+    }
 }

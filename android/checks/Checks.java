@@ -152,6 +152,8 @@ public final class Checks {
         TextureCodecChecks.run();
         ThreeChecks.run();
         ExpandedBookChecks.run();
+        OnlineExpandedChecks.run();
+        StudyEndpointChecks.run();
         RemoteStudiesChecks.run();
     }
 }

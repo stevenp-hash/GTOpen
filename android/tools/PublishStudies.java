@@ -11,6 +11,7 @@ public final class PublishStudies {
     private final Path target;
     private final Map<String,String> rows=new TreeMap<>();
     private final Map<String,Scenario> models=new TreeMap<>();
+    private final Set<String> retained=new HashSet<>();
     private long total;
 
     private PublishStudies(Path target) throws IOException {
@@ -22,10 +23,25 @@ public final class PublishStudies {
                 if (!s.bundled) models.putIfAbsent(s.id,s);
             }
     }
+    // For extending an existing catalogue with a smaller baseline release. The
+    // existing, verified rows win even if that release also contains their IDs.
+    private void keepExisting() throws IOException {
+        var index=RemoteStudies.parse(Files.readAllBytes(target.resolve("index.tsv")));
+        for (var entry:index.entrySet()) {
+            PackStore.Item item=entry.getValue();
+            String key=entry.getKey();
+            RemoteStudies.decode(key,item,Files.readAllBytes(target.resolve(item.hash+".gtz")));
+            retained.add(key);
+            rows.put(key,item.size+"\t"+item.hash);
+            total+=item.size;
+        }
+        System.out.println("Retained "+retained.size()+" verified decision pages");
+    }
     private void add(Scenario game,PackStore.Assets source) throws IOException {
         for (int n=3;n<=5;n++) for (int line:game.lines(n)) for (int role:TextureBook.decisions(n,line)) {
             String name=game.page(n,line,role);
             String key=RemoteStudies.key(game,n,line,role);
+            if (retained.contains(key)) continue;
             byte[] text=TextureCodec.read(source.open(name));
             byte[] encoded=TextureCodec.encode(text);
             ByteArrayOutputStream bytes=new ByteArrayOutputStream();
@@ -79,11 +95,13 @@ public final class PublishStudies {
         System.out.printf("%d verified pages, %d bytes, %d index bytes%n",rows.size(),total,bytes.length);
     }
     public static void main(String[] args) throws IOException {
-        if (args.length<3) throw new IllegalArgumentException("OUTPUT [--release DIR] [--button DEPTH DIR] [--model ID DIR]");
+        if (args.length<3) throw new IllegalArgumentException("OUTPUT [--keep-existing] [--release DIR] [--button DEPTH DIR] [--model ID DIR]");
         PublishStudies build=new PublishStudies(Path.of(args[0]));
         for (int i=1;i<args.length;) {
             String option=args[i++];
-            if (option.equals("--release")) {
+            if (option.equals("--keep-existing") && i==2) {
+                build.keepExisting();
+            } else if (option.equals("--release")) {
                 build.release(Path.of(args[i++]));
             } else if (option.equals("--button") || option.equals("--model")) {
                 String id=args[i++];

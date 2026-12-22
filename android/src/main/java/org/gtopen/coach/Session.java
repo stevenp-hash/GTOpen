@@ -17,6 +17,7 @@ public final class Session extends Application {
     private final ExecutorService studies=Executors.newSingleThreadExecutor();
     private Future<?> fetching;
     private RemoteStudies remote;
+    PrivateStudies privateStudies;
     boolean online, onlineMatch;
     String onlineStatus;
     private TextureBook onlinePage;
@@ -60,12 +61,12 @@ public final class Session extends Application {
     }
     String updateButton() {
         if (transfer!=null) return transfer;
-        return pending.isEmpty()?"Check GitHub for updates":"Update "+pending.size()+" pack"+(pending.size()==1?"":"s");
+        return pending.isEmpty()?"Check private packs for updates":"Update "+pending.size()+" pack"+(pending.size()==1?"":"s");
     }
     void updates() {
-        if (transfer!=null) return;
+        if (transfer!=null || !privateStudies.connected()) return;
         List<String> installing=pending;
-        transfer=installing.isEmpty()?"Checking GitHub…":"Updating study packs…";
+        transfer=installing.isEmpty()?"Checking private packs…":"Updating study packs…";
         updateMessage=null;
         refresh();
         network.execute(()->{
@@ -134,7 +135,38 @@ public final class Session extends Application {
     int bookDecision() { return drill==null?TextureBook.BTN_CHECKED:drill.decision(); }
     Scenario game() { return training==null ? new Scenario(Scenario.BTN,Scenario.BB,depth,false) : training; }
 
+    void libraryAccess(String token) {
+        if (transfer!=null) return;
+        boolean remove=token==null;
+        transfer=remove?"Disconnecting…":"Verifying private library…";
+        pending=Collections.emptyList();
+        updateMessage=null;
+        if (remove) setOnline(false);
+        refresh();
+        network.execute(()->{
+            boolean success=false;
+            try {
+                if (remove) privateStudies.disconnect();
+                else privateStudies.connect(token);
+                success=true;
+            } catch (IOException | java.security.GeneralSecurityException | RuntimeException failure) {
+                // Credentials and server responses must never appear in logs or the UI.
+            }
+            boolean done=success;
+            main.post(()->{
+                transfer=null;
+                if (remove) updateMessage=done?"Disconnected. Downloaded packs remain available offline.":
+                        "Couldn’t finish disconnecting. Revoke the token in GitHub settings.";
+                else if (done) {
+                    updateMessage="Private library connected. Practice lookup is on.";
+                    setOnline(true);
+                } else updateMessage="Connection failed. Check your network, token expiry and read access to the private library.";
+                refresh();
+            });
+        });
+    }
     void setOnline(boolean enabled) {
+        if (enabled && !privateStudies.connected()) return;
         if (online==enabled) return;
         online=enabled;
         getSharedPreferences("study",MODE_PRIVATE).edit().putBoolean("online",enabled).apply();
@@ -182,10 +214,11 @@ public final class Session extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
-        online=getSharedPreferences("study",MODE_PRIVATE).getBoolean("online",false);
-        remote=new RemoteStudies(new File(getCacheDir(),"decision-pages-v1"));
-        packs=PackStore.withCompactAssets(new File(getFilesDir(),"packs-v1"),
-                name->getAssets().open("packs/"+name));
+        privateStudies=new PrivateStudies(this);
+        online=privateStudies.connected() && getSharedPreferences("study",MODE_PRIVATE).getBoolean("online",false);
+        remote=new RemoteStudies(new File(getCacheDir(),"private-decisions-v1"),privateStudies);
+        packs=new PackStore(new File(getFilesDir(),"private-packs-v1"),
+                name->getAssets().open("packs/"+name),privateStudies);
         deal();
     }
     boolean practise(Scenario game,int path,int role,TextureBook.Group group) {

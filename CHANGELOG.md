@@ -2,6 +2,11 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.70.0 - 2026-12-22
+
+- Connect your private study library on the phone to check for pack updates and read individual practice tables. The PC can stay off.
+- Open Online strategies for a private catalogue of bets, raises and three-player games. Choose a scenario and load a single board texture at a time.
+
 ## 1.69.0 - 2026-12-22
 
 - Turn on online practice lookup to fetch a matching decision table from GitHub. The coach matches board textures and hands on the phone.

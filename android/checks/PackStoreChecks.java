@@ -20,6 +20,12 @@ final class PackStoreChecks {
     private static void check(boolean ok,String reason) {
         if (!ok) throw new AssertionError(reason);
     }
+    private static PackStore.Assets privateSource(Map<String,byte[]> server) {
+        return path->{
+            check(path.equals("v1/index.tsv") || path.matches("v1/[0-9a-f]{64}\\.zip"),"unexpected pack route "+path);
+            return from(server,path.substring(3));
+        };
+    }
     private static byte[] bytes(String s) { return s.getBytes(StandardCharsets.UTF_8); }
     private static byte[] archive(String... entries) throws IOException {
         ByteArrayOutputStream data=new ByteArrayOutputStream();
@@ -74,13 +80,13 @@ final class PackStoreChecks {
             publish(server,original);
             apk.put(INDEX,server.get(INDEX));
             PackStore.Assets assets=name->from(apk,name);
-            PackStore.Source offline=name->{ throw new AssertionError("Unexpected network request "+name); };
-            PackStore cold=new PackStore(dir.toFile(),offline,assets,true);
+            PackStore.Assets offline=name->{ throw new AssertionError("Unexpected network request "+name); };
+            PackStore cold=new PackStore(dir.toFile(),assets,offline);
             read(cold,371);
             check(!cold.cached(ID) && !cold.hasUpdate(ID),"offline compact pack");
             server.clear();
             server.put(INDEX,apk.get(INDEX));
-            PackStore store=new PackStore(dir.toFile(),name->from(server,name),assets,true);
+            PackStore store=new PackStore(dir.toFile(),assets,privateSource(server));
             store.refresh();
             check(!store.hasUpdate(ID),"compare published ZIP with original SHA");
             store.download(ID);
@@ -93,14 +99,14 @@ final class PackStoreChecks {
             store.download(ID);
             read(store,725);
             store.remove(ID);
-            read(PackStore.withCompactAssets(dir.toFile(),assets),371);
+            read(new PackStore(dir.toFile(),assets,offline),371);
             binary[binary.length-1]^=1;
             publish(server,compactArchive(binary));
             store.refresh();
             fail(()->store.download(ID));
             read(store,371);
             apk.put("compact.tsv",bytes(new String(apk.get("compact.tsv"),StandardCharsets.UTF_8).replace(ID,"other")));
-            fail(()->PackStore.withCompactAssets(dir.toFile(),assets).read(ID,PAGE));
+            fail(()->new PackStore(dir.toFile(),assets,offline).read(ID,PAGE));
             System.out.println("Compact assets, original SHA matching, downloads and fallback passed");
         } finally { clear(dir); }
     }
@@ -115,10 +121,10 @@ final class PackStoreChecks {
             Map<String,byte[]> apk=new HashMap<>(), server=new HashMap<>();
             byte[] original=archive("roots.tsv",ROOT,PAGE,TABLE);
             String originalHash=publish(apk,original);
-            PackStore.Source offline=name->{ throw new AssertionError("Unexpected network request "+name); };
+            PackStore.Assets offline=name->{ throw new AssertionError("Unexpected network request "+name); };
             List<String> opened=new ArrayList<>();
             PackStore.Assets assets=name->{ opened.add(name); return from(apk,name); };
-            PackStore cold=new PackStore(dir.toFile(),offline,assets);
+            PackStore cold=new PackStore(dir.toFile(),assets,offline,false);
             check(opened.isEmpty(),"constructor opened assets");
             check(!cold.hasUpdate(ID) && !cold.cached(ID),"offline initial state");
             fail(()->cold.read("../"+ID,PAGE));
@@ -130,7 +136,7 @@ final class PackStoreChecks {
             Files.writeString(dir.resolve(ID+".bundled"),"bad");
             read(cold,371);
 
-            PackStore store=new PackStore(dir.toFile(),name->from(server,name),assets);
+            PackStore store=new PackStore(dir.toFile(),assets,privateSource(server),false);
             server.put(INDEX,apk.get(INDEX)); // No remote ZIP. Identical versions must skip.
             store.refresh();
             check(!store.hasUpdate(ID),"same embedded version");
@@ -153,7 +159,7 @@ final class PackStoreChecks {
             store.download(ID);
             check(!store.hasUpdate(ID) && store.cached(ID),"installed update");
             read(store,622);
-            PackStore restart=new PackStore(dir.toFile(),offline,assets);
+            PackStore restart=new PackStore(dir.toFile(),assets,offline,false);
             check(!restart.hasUpdate(ID),"offline update on restart");
             read(restart,622);
             restart.download(ID);
@@ -175,7 +181,7 @@ final class PackStoreChecks {
             check(!store.cached(ID) && !store.hasUpdate(ID),"revert to bundled without download");
             read(store,371);
             publish(apk,update);
-            read(PackStore.withAssets(dir.toFile(),assets),622);
+            read(new PackStore(dir.toFile(),assets,offline,false),622);
             System.out.println("Offline first use, bundled fallback, overrides, identical versions and APK upgrade passed");
         } finally { clear(dir); }
     }
@@ -186,8 +192,8 @@ final class PackStoreChecks {
         Path dir=Files.createTempDirectory("gtopen-packs-");
         try {
             Map<String,byte[]> server=new HashMap<>();
-            PackStore store=new PackStore(dir.toFile(),name->from(server,name));
-            PackStore.Source offline=name->{ throw new AssertionError("Unexpected network request "+name); };
+            PackStore store=new PackStore(dir.toFile(),privateSource(server));
+            PackStore.Assets offline=name->{ throw new AssertionError("Unexpected network request "+name); };
             byte[] good=archive("roots.tsv",ROOT,PAGE,TABLE);
             String hash=publish(server,good);
             check(!store.available(ID) && !store.cached(ID) && store.bytes(ID)==0,"empty cache");
@@ -260,9 +266,9 @@ final class PackStoreChecks {
         for (String arg:args) {
             Path source=Path.of(arg), dir=Files.createTempDirectory("gtopen-published-");
             try {
-                PackStore.Source offline=name->{ throw new AssertionError("Network request "+name); };
+                PackStore.Assets offline=name->{ throw new AssertionError("Network request "+name); };
                 boolean compact=Files.isRegularFile(source.resolve("compact.tsv"));
-                PackStore store=new PackStore(dir.toFile(),offline,name->Files.newInputStream(source.resolve(name)),compact);
+                PackStore store=new PackStore(dir.toFile(),name->Files.newInputStream(source.resolve(name)),offline,compact);
                 int packs=0, pages=0;
                 for (String row:Files.readAllLines(source.resolve(compact ? "compact.tsv" : INDEX))) {
                     String id=row.split("\t")[0];

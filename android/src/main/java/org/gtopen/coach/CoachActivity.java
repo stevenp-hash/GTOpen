@@ -74,9 +74,17 @@ public final class CoachActivity extends Pane {
         space(controls,12);
         text(controls,"70 tournament packs included  ·  Offline",13,MINT,true);
         space(controls,6);
-        button(group(controls,true,0),session.updateButton(),false,session::updates);
+        boolean connected=session.privateStudies.connected();
+        if (session.transfer!=null) text(controls,session.transfer,13,MINT,true);
+        else if (session.privateStudies.configured()) {
+            button(group(controls,true,0),connected?"Private library  ·  Connected":"Connect private library",false,this::library);
+            if (connected) {
+                space(controls,8);
+                button(group(controls,true,0),session.updateButton(),false,session::updates);
+            }
+        }
         if (session.updateMessage!=null) text(controls,session.updateMessage,13,DIM,false);
-        if (!session.replaying()) {
+        if (connected && !session.replaying()) {
             space(controls,8);
             button(group(controls,true,0),"Online practice lookup  ·  "+(session.online?"On":"Off"),
                     session.online,this::onlineLookup);
@@ -96,6 +104,47 @@ public final class CoachActivity extends Pane {
         stretch(text(row,label,14,best?MINT:DIM,best));
         text(row,String.format(Locale.US,"%+.2f",value)+(session.result.bubble?" pp":" BB"),14,best?MINT:INK,true);
         space(output,6);
+    }
+    private void library() {
+        if (!session.privateStudies.connected()) { connect(); return; }
+        new AlertDialog.Builder(this).setTitle("Private library")
+                .setMessage("Connected to "+BuildConfig.STUDY_REPO+". Your PC can be off. Disconnect removes this phone’s saved key. Previously downloaded packs stay available on this device.")
+                .setNegativeButton("Close",null)
+                .setNeutralButton("Disconnect",(d,i)->session.libraryAccess(null))
+                .setPositiveButton("Replace token",(d,i)->connect()).show();
+    }
+    private void connect() {
+        EditText token=new EditText(this);
+        token.setHint("Fine-grained token");
+        token.setSingleLine(true);
+        token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        token.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        token.setSaveEnabled(false);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Connect private library")
+                .setMessage("Create a fine-grained GitHub token. Select Only select repositories → "+BuildConfig.STUDY_REPO+" and Contents → Read-only. Paste it here on your phone.\n\nConnecting turns on practice lookup. GitHub receives file requests. Cards and hand histories stay on your phone.")
+                .setView(token).setNegativeButton("Cancel",null)
+                .setNeutralButton("Open GitHub",null).setPositiveButton("Connect",null).create();
+        dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.setOnDismissListener(d->token.getText().clear());
+        dialog.show();
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v->{
+            String owner=BuildConfig.STUDY_REPO.split("/")[0];
+            Uri url=Uri.parse("https://github.com/settings/personal-access-tokens/new").buildUpon()
+                    .appendQueryParameter("name","GTOpen Coach")
+                    .appendQueryParameter("target_name",owner).appendQueryParameter("contents","read").build();
+            try { startActivity(new Intent(Intent.ACTION_VIEW,url)); }
+            catch (ActivityNotFoundException e) { token.setError("Open GitHub token settings in your browser."); }
+        });
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->{
+            String value=token.getText().toString().trim();
+            if (!StudyEndpoint.fineGrained(value)) {
+                token.setError("Use a fine-grained GitHub token for the study repository.");
+                return;
+            }
+            dialog.dismiss();
+            session.libraryAccess(value);
+        });
     }
     private void onlineLookup() {
         if (session.online) {
@@ -228,7 +277,7 @@ public final class CoachActivity extends Pane {
     private void explain() {
         message("Tournament practice",
                 "Unfold your phone for side-by-side coaching. Split table opens a separate window. If it opens full screen, use Multi-Window or Recents to put GTOpen Coach alongside GTOpen Table.\n\n"+
-                "Open Positions & board textures to choose an opener, responder, stack and pot type. All 70 packs are included. Check GitHub for updates compares the catalogue. Tap Update to fetch only the changed packs. Practise this spot deals an example for the selected decision. Exit spot returns to random hands.\n\n"+
+                "Open Positions & board textures to choose an opener, responder, stack and pot type. All 70 packs are included. Connect your private library to check for updates or look up a practice decision. Practise this spot deals an example for the selected decision. Exit spot returns to random hands.\n\n"+
                 "The app reads only its own card row. Raise to 2.2 BB in Chip EV practice for automatic lookup of installed textures. Percentages average solved hands of the same type. Blockers and kickers can change the exact play.\n\n"+
                 "The separate EV estimate compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
                 "Wide uses all starting hands. Standard and Tight favour stronger hands. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+

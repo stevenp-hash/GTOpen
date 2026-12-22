@@ -1,18 +1,15 @@
 package org.gtopen.coach.core;
 
 import java.io.*;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.*;
 import java.util.*;
 import java.util.regex.*;
 import java.util.zip.*;
-import javax.net.ssl.HttpsURLConnection;
 
 /** Private on-device cache. Only refresh and download contact the pack host. */
 public final class PackStore {
-    private static final String HOST="https://raw.githubusercontent.com/stevenp-hash/GTOpen/codex/android-tournament-coach/android/packs/v1/";
     private static final String INDEX="index.tsv", ROOTS="roots.tsv";
     private static final int MAX_INDEX=128*1024, MAX_DOWNLOAD=32<<20, MAX_PAGE=4<<20, MAX_TOTAL=64<<20;
     private static final Pattern ID=Pattern.compile("[a-z0-9-]{1,80}");
@@ -25,44 +22,23 @@ public final class PackStore {
         Item(long size,String hash) { this.size=size; this.hash=hash; }
     }
     public interface Assets { InputStream open(String name) throws IOException; }
-    interface Source extends Assets {}
-    private final Source source;
+    private final Assets source;
     private final Assets assets;
     private final Path dir;
     private final boolean compact;
     private Map<String,Item> index,embedded,bundles;
 
-    public PackStore(File directory) { this(directory,PackStore::open); }
-    public static PackStore withAssets(File directory,Assets assets) {
-        return new PackStore(directory,PackStore::open,Objects.requireNonNull(assets));
+    /** Bundled APK assets use plain names. Only explicit updates use the private transport. */
+    public PackStore(File dir,Assets bundled,Assets privateSource) {
+        this(dir,bundled,privateSource,true);
     }
-    public static PackStore withCompactAssets(File directory,Assets assets) {
-        return new PackStore(directory,PackStore::open,Objects.requireNonNull(assets),true);
-    }
-    PackStore(File directory,Source source) { this(directory,source,null); }
-    PackStore(File directory,Source source,Assets assets) { this(directory,source,assets,false); }
-    PackStore(File directory,Source source,Assets assets,boolean compact) {
+    PackStore(File dir,Assets privateSource) { this(dir,null,privateSource,false); }
+    PackStore(File directory,Assets bundled,Assets privateSource,boolean compact) {
         dir=directory.toPath();
-        this.source=source;
-        this.assets=assets;
+        Objects.requireNonNull(privateSource);
+        source=name->privateSource.open("v1/"+name);
+        assets=bundled;
         this.compact=compact;
-    }
-
-    private static InputStream open(String name) throws IOException {
-        HttpsURLConnection c=(HttpsURLConnection)new URL(HOST+name).openConnection();
-        c.setInstanceFollowRedirects(false);
-        c.setUseCaches(false);
-        c.setConnectTimeout(12000);
-        c.setReadTimeout(25000);
-        c.setRequestProperty("Accept-Encoding","identity");
-        try {
-            if (c.getResponseCode()!=200) throw new IOException("Pack server returned HTTP "+c.getResponseCode());
-            return new FilterInputStream(c.getInputStream()) {
-                @Override public void close() throws IOException {
-                    try { super.close(); } finally { c.disconnect(); }
-                }
-            };
-        } catch (IOException e) { c.disconnect(); throw e; }
     }
     private static boolean valid(String id) { return id!=null && ID.matcher(id).matches(); }
     private Path file(String id) throws IOException {

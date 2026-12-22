@@ -2,11 +2,13 @@
 
 ## Study by board texture
 
-Version 6 includes **all 70 heads-up tournament packs**, the wider button-versus-big-blind library and a separate three-player study. All work offline from first use. The app opens saved frequencies by texture without running a fresh solve.
+Version 7 includes **all 70 heads-up tournament packs**, the wider button-versus-big-blind library and a separate three-player study. All work offline from first use. The app opens saved frequencies by texture without running a fresh solve.
 
-**Online practice lookup** is optional. During a heads-up chip EV drill in the coach, the phone can fetch a matching decision table in the background. Offline results remain available immediately. The first [GitHub catalogue](packs/online/README.md) has 192 pages across five models. A first request depends on the connection. The app verifies downloaded pages and caches up to 12 MiB. GitHub sees the requested file names, which can identify the study. The exact cards and hand group stay on the phone. This feature works in the practice simulator only.
+**Connect private library** lets the phone read hosted studies while the PC is off. Use **Open GitHub** to create a fine-grained token for only the private study repository, with **Contents → Read-only**. Enter it on the phone. The app verifies the private repository name and numeric ID and checks access to the catalogue. It encrypts the token with an Android Keystore key. You can disconnect or replace the token from the coach. Revoke lost or unused tokens in GitHub settings.
 
-**Expanded strategies · Bets & raises** opens a separate library with 72 example pages across 12 scenarios. Choose the situation, street, texture, acting player and prior actions. Compare bets of 33%, 50%, 75% and 125% of the pot and one raise to 2.5 times the bet. The available stack caps each action. Each game solves just the selected betting round with other streets checked through. Use **Import strategy ZIP** to load a locally exported scenario. These larger files have a separate format and are outside the online lookup.
+**Online practice lookup** fetches a matching decision table in the background during a heads-up chip EV drill. Offline results remain available immediately. The first [private library](packs/online/README.md) has 2,352 decision pages across 70 shared and three dedicated models. Initial timing depends on the network. The app verifies each page and caches up to 12 MiB. The host sees the requested files, which can identify a study. Cards, hand groups and histories stay on the phone. The coach uses its own simulated table.
+
+**Expanded strategies · Bets & raises** includes 72 example pages across 12 scenarios. Choose **Online strategies** to fetch a catalogue, then one scenario manifest and the selected texture. Up to 8 MiB of compressed files are reused during the session. Choose the street, texture, acting player and prior actions. Compare bets of 33%, 50%, 75% and 125% of the pot and one raise to 2.5 times the bet. The stack caps each action. Each game solves just the selected betting round with the other streets checked through. **Import strategy ZIP** is also available offline.
 
 Tap **Positions & board textures**. Use **Open** for the initial raiser and **Call** or **3-bet** for the responding player. Choose a starting stack, street, earlier bets and the seat making the current decision. Tap the mint texture name to browse by board height, pairing, suits and connectedness. On the turn and river, the second line describes what the new card changed. Compare the full range with groups such as top pair, overpairs and flush draws. The percentages on each row show the action mix.
 
@@ -14,7 +16,7 @@ Tap **Positions & board textures**. Use **Open** for the initial raiser and **Ca
 
 ### Update the offline library
 
-Tap **Check GitHub for updates** on the coach screen to compare the 70 packs with the [published catalogue](https://github.com/stevenp-hash/GTOpen/tree/codex/android-tournament-coach/android/packs/v1). If anything changed, the app shows the download size. Tap **Update** with the displayed pack count to fetch only those changes. GitHub receives HTTPS requests for the catalogue and changed files. The app sends no hands, screenshots or hole cards.
+Tap **Check private packs for updates** after connecting the private library. The app compares the 70 bundled packs with the private catalogue. Tap **Update** to download only changed packs. GitHub receives HTTPS requests for the catalogue and selected files.
 
 The app checks each pack's byte count, SHA-256 and table structure before replacing it. A failed transfer leaves the previous version available. To undo an update, open the matching spot and choose **Downloaded copy · Restore original**, then **Restore included version**. Every position sharing that pack returns to the included version. The separate three-player study and wider BTN versus BB tables ship with the APK.
 
@@ -66,7 +68,7 @@ java -cp build/checks org.gtopen.coach.core.ScenarioChecks packs/v1
 java -Xmx768m -cp build/checks org.gtopen.coach.core.PackStoreChecks packs/v1 build/generated/study-data/packs
 ```
 
-Alternatively build the native example without the target flag and pass its executable path with `--native`. The generator stores intermediate results in `target/texture-packs`. Reuse that directory to resume, or choose a fresh `--work` path when changing inputs. It writes one ZIP per content hash and a tab-separated catalogue of model ID, byte count and SHA-256. The catalogue is replaced only after all workers complete. A fork using another host should change the HTTPS base URL in [PackStore](src/main/java/org/gtopen/coach/core/PackStore.java).
+Alternatively build the native example without the target flag and pass its executable path with `--native`. The generator stores intermediate results in `target/texture-packs`. Reuse that directory to resume, or choose a fresh `--work` path when changing inputs. It writes one ZIP per content hash and a tab-separated catalogue of model ID, byte count and SHA-256. The catalogue is replaced only after all workers complete.
 
 ### Expand the library with a 24-hour CPU run
 
@@ -146,6 +148,8 @@ Unsupported formats, incomplete hands and invalid cards are skipped. Choose a si
 - Bubble mode uses the [Malmuth–Harville recurrence](../crates/solver/src/icm.rs) for the example above. It samples preflop runouts so ties are accounted for separately. Use **Open GTOpen solver** to configure a custom tree and inspect specific hands.
 
 ## Build and check
+
+Generated study assets live in a separate private data repository. See [private library setup](packs/online/README.md) for the required folders, build options and publishing checks. Without the repository settings the private connection remains disabled.
 
 Use the GTOpen repository, JDK 21, Android SDK 36, Build Tools 35.0.0, NDK r28c and Rust 1.98 or newer with the ARM64 Android target. Set ANDROID_NDK_HOME if the NDK is outside the SDK. From `android` run the following.
 
