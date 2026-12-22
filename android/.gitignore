@@ -6,3 +6,11 @@
 *.apk
 *.jks
 *.keystore
+
+# Private study data is generated locally or synced from a separate private repository.
+/packs/v1/
+/packs/online/*.gtz
+/packs/online/index.tsv
+/study/
+/src/main/assets/textures/
+/private-studies/
