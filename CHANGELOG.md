@@ -2,6 +2,10 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.66.0 - 2026-12-22
+
+- Explore tournament strategies on Android by board texture. Compare how the button and big blind play different hands across the flop, turn and river. Saved examples open offline and matching practice decisions show their mix automatically.
+
 ## 1.65.0 - 2026-12-22
 
 - Run GTOpen’s CPU solver on an ARM64 Android phone. The six workspaces and preflop models are included in the APK.

@@ -35,6 +35,10 @@ public final class CoachActivity extends Pane {
         output.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         advice();
         space(controls,10);
+        boolean board=session.spot.cards.length>=5 && session.ending()==null;
+        button(group(controls,true,0),board?"Explore this texture":"Explore board textures",true,
+                ()->startActivity(new Intent(this,TextureActivity.class).putExtra("board",board)));
+        space(controls,8);
         LinearLayout solver=group(controls,true,0);
         button(solver,"Open GTOpen solver",true,()->startActivity(new Intent(this,SolverActivity.class)));
         if (!session.replaying() && session.spot.cards.length>=5 && session.ending()==null) {
@@ -89,9 +93,42 @@ public final class CoachActivity extends Pane {
         }
         Spot s=session.seen;
         Strategy.Result r=session.result;
-        if (s==null || r==null) {
-            text(output,s==null?"Reading the table…":"Calculating equity…",16,DIM,false);
+        if (s==null || (r==null && session.saved==null)) {
+            text(output,s==null?"Reading the table…":"Looking up the spot…",16,DIM,false);
             return;
+        }
+        if (s.cards.length>=5) {
+            String change=Texture.change(s.cards);
+            text(output,Texture.key(s.cards),17,INK,true);
+            if (!change.isEmpty()) text(output,change,13,GOLD,true);
+            space(output,8);
+            String hand=Texture.holding(s.cards);
+            if (session.saved!=null) {
+                int n=s.cards.length-2, role=session.bookDecision(), path=session.line();
+                TextureBook.Mix mix=session.saved.mixes.get(hand);
+                text(output,"PC SOLVE   ·   TEXTURE AVERAGE   ·   CHIP EV",11,MINT,true);
+                space(output,8);
+                frequencies(output,mix,TextureBook.first(role),TextureBook.second(session.depth,n,path,role),true);
+                text(output,"Based on "+mix.boards+(mix.boards==1?" board":" boards")+" including "+mix.sample()+
+                        ". Fixed ranges, half-pot bets, no raises. Individual hands vary.",13,DIM,false);
+                space(output,10);
+                LinearLayout details=group(output,true,0);
+                button(details,"All hands",true,()->startActivity(new Intent(this,TextureActivity.class)
+                        .putExtra("match",true)));
+                button(details,"Estimate EV",false,()->{session.estimate=true;session.calculate();});
+                return;
+            }
+            text(output,hand,15,MINT,true);
+            if (session.estimate) {
+                space(output,6);
+                button(group(output,true,0),"Back to texture mix",false,
+                        ()->{session.estimate=false;session.calculate();});
+            } else {
+                text(output,session.replaying()?"Replay estimate · betting line unverified":
+                        session.bubble?"Bubble estimate · library uses chip EV":
+                        "Estimate · no saved mix for this spot",12,GOLD,false);
+            }
+            space(output,10);
         }
         StringBuilder cards=new StringBuilder();
         for (int i=0;i<s.cards.length;i++) {
@@ -157,7 +194,8 @@ public final class CoachActivity extends Pane {
     private void explain() {
         message("Tournament practice",
                 "Unfold your phone for side-by-side coaching. Split table opens a separate window. If it opens full screen, use Multi-Window or Recents to put GTOpen Coach alongside GTOpen Table.\n\n"+
-                "The app reads only its own card row. It compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
+                "The app reads only its own card row. Raise to 2.2 BB at 12, 20 or 30 BB in Chip EV practice for automatic texture lookup. Explore board textures lets you browse both seats. Percentages average solved hands of the same type. Blockers and kickers can change the exact play.\n\n"+
+                "The separate EV estimate compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
                 "Wide uses all starting hands. Standard and Tight favour stronger hands. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+
                 "Bubble ICM models four left, three paid 50/30/20. It shows the estimated change in your prize share in percentage points (pp). ICM price assumes no ties. Chip EV ignores payouts. Neither models future betting, side pots, bounties or re-raises.\n\n"+
                 "After closing GGPoker, open a completed PokerCraft tournament hand history (.txt or .zip). Step through Hero’s decisions. Names and files stay on your phone.");

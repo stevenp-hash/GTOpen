@@ -24,7 +24,26 @@ public final class Session extends Application {
     boolean separate, bubble;
     Spot spot, seen;
     Strategy.Result result;
+    TextureBook.Group saved;
+    boolean estimate;
+    private final Map<String,TextureBook> books=new LinkedHashMap<>(8,0.75f,true);
+    private int request;
     String error;
+
+    // Only the app's background worker touches the cache. Keep a few recently visited lines.
+    TextureBook book(int depth,int n,int line,int decision) throws IOException {
+        String key=TextureBook.page(depth,n,line,decision);
+        TextureBook page=books.get(key);
+        if (page==null) {
+            page=new TextureBook(getAssets().open("textures/"+key));
+            if (books.size()>=6) books.remove(books.keySet().iterator().next());
+            books.put(key,page);
+        }
+        return page;
+    }
+    int line() { return drill==null || bubble ? -1 : drill.bookLine(); }
+    int bookDecision() { return spot.call>0 ? TextureBook.BTN_FACING : TextureBook.BTN_CHECKED; }
+    boolean coveredDepth() { return depth==12 || depth==20 || depth==30; }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -61,6 +80,9 @@ public final class Session extends Application {
     }
     void show(Spot s) {
         if (thinking!=null) thinking.cancel(true);
+        request++;
+        saved=null;
+        estimate=false;
         spot=s;
         result=null;
         seen=null;
@@ -83,24 +105,38 @@ public final class Session extends Application {
     }
     void calculate() {
         if (thinking!=null) thinking.cancel(true);
+        int generation=++request;
         result=null;
+        saved=null;
         error=null;
         notifyResult();
         if (seen==null) return;
         Spot input=seen;
         Strategy.Range model=range;
         boolean practice=!replaying();
+        int path=line(), role=bookDecision(), stack=depth;
+        boolean lookup=!estimate && path>=0 && coveredDepth();
         Bubble icm=practice && bubble ? new Bubble(input,depth) : null;
         thinking=worker.submit(()->{
             try {
+                if (lookup) {
+                    TextureBook.Group group=book(stack,input.cards.length-2,path,role).find(input.cards);
+                    if (group!=null && group.mixes.containsKey(Texture.holding(input.cards))) {
+                        main.post(()->{
+                            if (request==generation) { saved=group; notifyResult(); }
+                        });
+                        return;
+                    }
+                }
+                if (Thread.currentThread().isInterrupted()) return;
                 if (engine==null) engine=new Strategy(getAssets().open("runtime/cache/preflop_eq169.bin"));
                 Strategy.Result r=engine.advise(input,model,practice,icm);
                 main.post(()->{
-                    if (seen==input && range==model) { result=r; notifyResult(); }
+                    if (request==generation) { result=r; notifyResult(); }
                 });
             } catch (IOException e) {
                 main.post(()->{
-                    if (seen==input) { error="Equity data unavailable. Reinstall the complete APK."; notifyResult(); }
+                    if (request==generation) { error="Study data unavailable. Reinstall the complete APK."; notifyResult(); }
                 });
             }
         });

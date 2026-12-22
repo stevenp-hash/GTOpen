@@ -9,6 +9,14 @@ public final class Drill {
     private final int[] deck=new int[52];
     public Spot spot;
     public String ending;
+    private int line=-1;
+
+    /** Only single-raised BTN vs BB drills with the same bet history as the library. */
+    public int bookLine() {
+        if (line<0 || ending!=null || spot.cards.length<5) return -1;
+        int n=spot.cards.length-2;
+        return Math.abs(spot.pot-spot.call-TextureBook.pot(n,line))<1e-6 ? line : -1;
+    }
 
     public Drill(Random random, int stack) {
         this.random=random;
@@ -43,8 +51,15 @@ public final class Drill {
                     +"\n"+runout+"\nBB  "+Cards.display(deck[7])+" "+Cards.display(deck[8]);
             return;
         }
-        // The practice opponent calls raises and either leads half pot or checks.
-        double lead=random.nextBoolean() ? Math.min(left,Math.max(1,Math.round(pot*5)/10.0)) : 0;
+        boolean aggressive=action==Choice.AGGRESSIVE;
+        if (n==2) line=aggressive ? 0 : -1;
+        else if (line>=0) {
+            if (aggressive && spot.call>0) line=-1; // Raise outside the saved tree.
+            else line|=(aggressive ? 1 : spot.call>0 ? 2 : 0)<<(2*(n-5));
+        }
+        // Match the solver tree. BB checks after calling a postflop bet.
+        boolean canLead=n==2 || !aggressive || line<0;
+        double lead=canLead && random.nextBoolean() ? Math.min(left,Math.max(1,pot/2)) : 0;
         spot=new Spot(Arrays.copyOf(deck,n==2?5:n+1),pot+lead,lead,left,
                 Math.max(1,lead),1,"BTN",null);
     }

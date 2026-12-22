@@ -4,6 +4,7 @@
 /// Hot paths use pooled scratch buffers (see `scratch`), but tree building
 /// and queries still allocate from many threads; mimalloc removes the
 /// resulting allocator contention.
+#[cfg(feature = "fast-alloc")]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 

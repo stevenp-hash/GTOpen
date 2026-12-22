@@ -59,8 +59,8 @@ android {
         applicationId 'org.gtopen.coach'
         minSdk 29
         targetSdk 36
-        versionCode 2
-        versionName '2.0'
+        versionCode 3
+        versionName '3.0'
         ndk { abiFilters abi }
         testInstrumentationRunner 'org.gtopen.coach.SolverSmoke'
     }
@@ -78,6 +78,8 @@ android {
 tasks.named('preBuild') {
     dependsOn runtimeAssets, nativeServer
     doFirst {
+        if (!file('src/main/assets/textures/roots.tsv').isFile())
+            throw new GradleException('Restore the bundled tournament texture tables')
         if (file('../cache/preflop_eq169.bin').length() != 4 + 169 * 169 * 4)
             throw new GradleException('Restore cache/preflop_eq169.bin from the GTOpen repository')
         ['v1','v2','v3','v4','3p_v1'].each { version ->

@@ -144,5 +144,7 @@ public final class Checks {
     }
     public static void main(String[] args) throws Exception {
         ranks(); equity(); drills(); replay(); ocr();
+        TextureChecks.run();
+        BookChecks.main(new String[0]);
     }
 }
