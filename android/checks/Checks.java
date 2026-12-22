@@ -146,5 +146,8 @@ public final class Checks {
         ranks(); equity(); drills(); replay(); ocr();
         TextureChecks.run();
         BookChecks.main(new String[0]);
+        StudyDealChecks.run();
+        ScenarioChecks.run();
+        PackStoreChecks.run();
     }
 }

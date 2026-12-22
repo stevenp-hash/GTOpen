@@ -2,6 +2,10 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.67.0 - 2026-12-22
+
+- Download tournament study packs for all 36 heads-up position pairs at a nine-handed table. Explore single-raised and three-bet pots at six stack settings and practise either seat offline. Positions with similar ranges share packs.
+
 ## 1.66.0 - 2026-12-22
 
 - Explore tournament strategies on Android by board texture. Compare how the button and big blind play different hands across the flop, turn and river. Saved examples open offline and matching practice decisions show their mix automatically.

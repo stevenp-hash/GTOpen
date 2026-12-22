@@ -53,7 +53,7 @@ fn dump(
         let sigma = s.average_strategy(id, node);
         let acts = &tree.actions[node.actions_start as usize..][..node.num_children as usize];
         let mask = board.iter().fold(0u64, |m, c| m | (1u64 << c));
-        // Histories use two bits per previous street. 0 checked through, 1 BTN bet/call, 2 BB bet/call.
+        // Histories use two bits per previous street. 0 checked through, 1 IP bet/call, 2 OOP bet/call.
         let mut next = reach.clone();
         if acts.len() == 2 {
             let facing = match acts {
@@ -125,21 +125,35 @@ fn main() -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let depth: u8 = args[1].parse().unwrap();
     let iterations: u32 = args[2].parse().unwrap();
-    assert!(iterations > 0 && matches!(depth, 12 | 20 | 30 | 50));
+    let (pot, paid, oop, ip, flops) = if args[3] == "--pack" {
+        assert!(args.len() >= 9);
+        (
+            args[4].parse::<f64>().unwrap(),
+            args[5].parse::<f64>().unwrap(),
+            args[6].as_str(),
+            args[7].as_str(),
+            &args[8..],
+        )
+    } else {
+        (5.9, 2.2, BB, BTN, &args[3..])
+    };
+    assert!(iterations > 0 && pot > 0.0 && paid > 0.0 && paid < depth as f64);
     let size = || StreetSizing {
         bet: parse_sizes("50").unwrap(),
         raise: vec![],
         donk: vec![],
     };
-    for board in &args[3..] {
+    for board in flops {
+        assert_eq!(solver::parse_cards(board).unwrap().len(), 3);
+        assert!(board.len() == 6 && board.chars().all(|c| c.is_ascii_alphanumeric()));
         let start = Instant::now();
         let spot = Spot::new(SpotConfig {
             board: board.clone(),
-            range_oop: BB.into(),
-            range_ip: BTN.into(),
+            range_oop: oop.into(),
+            range_ip: ip.into(),
             tree: TreeConfig {
-                starting_pot: 5.9,
-                effective_stack: depth as f64 - 2.2,
+                starting_pot: pot,
+                effective_stack: depth as f64 - paid,
                 oop: [size(), size(), size()],
                 ip: [size(), size(), size()],
                 max_raises: 0,
@@ -161,7 +175,7 @@ fn main() -> io::Result<()> {
             s.iterate();
         }
         s.ensure_symmetric();
-        let gap = (s.exploitability() / 5.9 * 100.0) as f32;
+        let gap = (s.exploitability() / pot * 100.0) as f32;
         eprintln!(
             "Solved {board} in {:.2}s, {iterations} iterations, exploitability {gap:.3}% pot",
             start.elapsed().as_secs_f64()

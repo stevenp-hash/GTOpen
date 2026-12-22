@@ -36,7 +36,7 @@ public final class CoachActivity extends Pane {
         advice();
         space(controls,10);
         boolean board=session.spot.cards.length>=5 && session.ending()==null;
-        button(group(controls,true,0),board?"Explore this texture":"Explore board textures",true,
+        button(group(controls,true,0),board?"Explore this texture":"Positions & board textures",true,
                 ()->startActivity(new Intent(this,TextureActivity.class).putExtra("board",board)));
         space(controls,8);
         LinearLayout solver=group(controls,true,0);
@@ -49,8 +49,12 @@ public final class CoachActivity extends Pane {
         LinearLayout actions=group(controls,true,0);
         if (!session.separate) button(actions,"Split table",false,this::split);
         button(actions,session.replaying()?"Practice":"New hand",false,session::deal);
-        if (!session.replaying()) button(actions,session.depth+" BB ▾",false,this::depth);
-        if (!session.replaying()) {
+        if (session.training!=null) {
+            button(actions,"Exit spot",false,session::standard);
+            space(controls,8);
+            text(controls,session.training.preflop()+"\nIllustrative cards for this hand group. Opponents call bets and may check or bet randomly.",12,DIM,false);
+        } else if (!session.replaying()) {
+            button(actions,session.depth+" BB ▾",false,this::depth);
             space(controls,8);
             LinearLayout mode=group(controls,true,0);
             button(mode,"Chip EV",!session.bubble,()->mode(false));
@@ -62,7 +66,7 @@ public final class CoachActivity extends Pane {
         if (session.file!=null) button(review,"Hands ("+session.file.hands.size()+")",false,this::pickHand);
         button(review,"How it works",false,this::explain);
         space(controls,12);
-        text(controls,"Import completed PokerCraft hands after closing GGPoker. Offline practice only.",12,DIM,false);
+        text(controls,"Import completed PokerCraft hands after closing GGPoker. Hand histories stay on this device.",12,DIM,false);
         scroll.scrollTo(0,0);
     }
 
@@ -108,7 +112,7 @@ public final class CoachActivity extends Pane {
                 TextureBook.Mix mix=session.saved.mixes.get(hand);
                 text(output,"PC SOLVE   ·   TEXTURE AVERAGE   ·   CHIP EV",11,MINT,true);
                 space(output,8);
-                frequencies(output,mix,TextureBook.first(role),TextureBook.second(session.depth,n,path,role),true);
+                frequencies(output,mix,TextureBook.first(role),session.game().second(n,path,role),true);
                 text(output,"Based on "+mix.boards+(mix.boards==1?" board":" boards")+" including "+mix.sample()+
                         ". Fixed ranges, half-pot bets, no raises. Individual hands vary.",13,DIM,false);
                 space(output,10);
@@ -182,7 +186,7 @@ public final class CoachActivity extends Pane {
         }
     }
     private void depth() {
-        int[] values={8,12,20,30,50,100};
+        int[] values=Scenario.DEPTHS;
         String[] labels=new String[values.length];
         for (int i=0;i<values.length;i++) labels[i]=values[i]+" BB";
         new AlertDialog.Builder(this).setTitle("Deal at effective depth")
@@ -194,7 +198,8 @@ public final class CoachActivity extends Pane {
     private void explain() {
         message("Tournament practice",
                 "Unfold your phone for side-by-side coaching. Split table opens a separate window. If it opens full screen, use Multi-Window or Recents to put GTOpen Coach alongside GTOpen Table.\n\n"+
-                "The app reads only its own card row. Raise to 2.2 BB at 12, 20 or 30 BB in Chip EV practice for automatic texture lookup. Explore board textures lets you browse both seats. Percentages average solved hands of the same type. Blockers and kickers can change the exact play.\n\n"+
+                "Open Positions & board textures to choose an opener, responder, stack and pot type. Use Download to save an extra study pack for offline use. Practise this spot deals an example for the selected decision. Exit spot returns to random hands.\n\n"+
+                "The app reads only its own card row. Raise to 2.2 BB in Chip EV practice for automatic lookup of installed textures. Percentages average solved hands of the same type. Blockers and kickers can change the exact play.\n\n"+
                 "The separate EV estimate compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
                 "Wide uses all starting hands. Standard and Tight favour stronger hands. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+
                 "Bubble ICM models four left, three paid 50/30/20. It shows the estimated change in your prize share in percentage points (pp). ICM price assumes no ties. Chip EV ignores payouts. Neither models future betting, side pots, bounties or re-raises.\n\n"+
