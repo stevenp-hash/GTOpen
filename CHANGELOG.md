@@ -2,6 +2,10 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.65.0 - 2026-12-22
+
+- Practise Hold’em tournament hands on Android with a table and coaching pane side by side. Compare chip value with a four-player bubble or review your decisions from a completed PokerCraft hand history.
+
 ## 1.64.1 - 2026-12-22
 
 - Solves on a graphics card finish 5 to 29% sooner, with the same answers. A solve stops now and then to check how accurate it is, and to copy the unfinished strategies over so you can browse them. It did both more often than was useful. It now works out from its last checks when the target can be reached and leaves out the checks before that, and it copies less often when a copy is slow.

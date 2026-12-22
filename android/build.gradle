@@ -1,0 +1,50 @@
+buildscript {
+    repositories { google(); mavenCentral() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.13.0' }
+}
+
+apply plugin: 'com.android.application'
+repositories { google(); mavenCentral() }
+
+// Package just the solver's equity matrix. No network or desktop process at runtime.
+def matrix = tasks.register('bundleEquity', Copy) {
+    from('../cache/preflop_eq169.bin')
+    into(layout.buildDirectory.dir('generated/equity'))
+}
+android {
+    namespace 'org.gtopen.coach'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'org.gtopen.coach'
+        minSdk 29
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/equity'))
+}
+tasks.named('preBuild') {
+    dependsOn matrix
+    doFirst {
+        if (file('../cache/preflop_eq169.bin').length() != 4 + 169 * 169 * 4)
+            throw new GradleException('Restore cache/preflop_eq169.bin from the GTOpen repository')
+    }
+}
+
+tasks.register('compileChecks', JavaCompile) {
+    source fileTree('src/main/java') { include '**/core/*.java' }, fileTree('checks') { include '**/*.java' }
+    classpath = files()
+    destinationDirectory = layout.buildDirectory.dir('checks')
+    options.encoding = 'UTF-8'
+}
+tasks.register('coachChecks', JavaExec) {
+    dependsOn 'compileChecks'
+    classpath = files(tasks.named('compileChecks'))
+    mainClass = 'org.gtopen.coach.core.Checks'
+    jvmArgs '-Djava.awt.headless=true'
+}
+tasks.named('check') { dependsOn 'coachChecks' }

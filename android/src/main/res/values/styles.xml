@@ -1,0 +1,10 @@
+<resources>
+    <style name="Coach" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#0A141C</item>
+        <item name="android:colorAccent">#66E0B6</item>
+        <item name="android:navigationBarColor">#0A141C</item>
+        <item name="android:statusBarColor">#0A141C</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

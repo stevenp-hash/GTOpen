@@ -1,0 +1,31 @@
+Poker Hand #TM000001: Tournament #1234, Example Hold'em No Limit - Level2(50/100) - 2026/12/22 10:00:00
+Table 'Training' 3-max Seat #1 is the button
+Seat 1: Hero (2,500 in chips)
+Seat 2: PlayerB (3,000 in chips)
+Seat 3: PlayerC (4,000 in chips)
+Hero: posts the ante 10
+PlayerB: posts the ante 10
+PlayerC: posts the ante 10
+PlayerB: posts small blind 50
+PlayerC: posts big blind 100
+*** HOLE CARDS ***
+Dealt to Hero [As Qh]
+Hero: raises 100 to 200
+PlayerB: folds
+PlayerC: calls 100
+*** FLOP *** [4c Qd 8s]
+PlayerC: bets 100
+Hero: calls 100
+*** TURN *** [4c Qd 8s] [2h]
+PlayerC: checks
+Hero: checks
+*** RIVER *** [4c Qd 8s 2h] [9c]
+PlayerC: bets 400
+Hero: calls 400
+*** SHOWDOWN ***
+Hero: shows [As Qh]
+PlayerC: shows [Qc Tc]
+Hero collected 1,480 from pot
+*** SUMMARY ***
+Total pot 1,480 | Rake 0
+Board [4c Qd 8s 2h 9c]

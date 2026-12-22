@@ -1,0 +1,204 @@
+package org.gtopen.coach;
+
+import android.app.*;
+import android.content.*;
+import android.net.Uri;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.util.*;
+import org.gtopen.coach.core.*;
+
+public final class CoachActivity extends Pane {
+    private static final int OPEN_HISTORY=72;
+    private LinearLayout output;
+
+    @Override public void changed() {
+        heading("GTOpen",session.replaying()?"TOURNAMENT REPLAY":"MTT COACH");
+        LinearLayout controls=body, analysis=body;
+        if (!session.separate && getResources().getConfiguration().screenWidthDp>=600) {
+            LinearLayout pair=group(body,true,0);
+            pair.setGravity(Gravity.TOP);
+            controls=group(pair,false,0);
+            stretch(controls);
+            space(pair,12);
+            analysis=group(pair,false,0);
+            stretch(analysis);
+        }
+        if (!session.separate) table(controls);
+        else {
+            Spot s=session.spot;
+            text(body,Cards.street(s.cards.length)+"    "+s.seat+"    "+Spot.bb(s.pot)+" BB pot",16,INK,true);
+            space(body,10);
+        }
+        output=group(analysis,false,SURFACE);
+        output.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        advice();
+        space(controls,14);
+        LinearLayout actions=group(controls,true,0);
+        if (!session.separate) button(actions,"Split table",false,this::split);
+        button(actions,session.replaying()?"Practice":"New hand",false,session::deal);
+        if (!session.replaying()) button(actions,session.depth+" BB ▾",false,this::depth);
+        if (!session.replaying()) {
+            space(controls,8);
+            LinearLayout mode=group(controls,true,0);
+            button(mode,"Chip EV",!session.bubble,()->mode(false));
+            button(mode,"Bubble ICM",session.bubble,()->mode(true));
+        }
+        space(controls,8);
+        LinearLayout review=group(controls,true,0);
+        button(review,session.loading?"Reading…":"Import history",false,this::openHistory);
+        if (session.file!=null) button(review,"Hands ("+session.file.hands.size()+")",false,this::pickHand);
+        button(review,"How it works",false,this::explain);
+        space(controls,12);
+        text(controls,"Import completed PokerCraft hands after closing GGPoker. Offline practice only.",12,DIM,false);
+        scroll.scrollTo(0,0);
+    }
+
+    private void mode(boolean bubble) {
+        session.bubble=bubble;
+        session.show(session.spot);
+    }
+
+    private void ev(String label,double value,boolean best) {
+        LinearLayout row=group(output,true,0);
+        stretch(text(row,label,14,best?MINT:DIM,best));
+        text(row,String.format(Locale.US,"%+.2f",value)+(session.result.bubble?" pp":" BB"),14,best?MINT:INK,true);
+        space(output,6);
+    }
+    @Override public void advice() {
+        if (output==null) return;
+        output.removeAllViews();
+        if (session.ending()!=null) {
+            text(output,"Hand complete",19,MINT,true);
+            text(output,"Deal again to start another spot.",14,DIM,false);
+            return;
+        }
+        if (session.error!=null) {
+            text(output,session.error,15,GOLD,true);
+            space(output,8);
+            button(group(output,true,0),"Retry",false,()->session.show(session.spot));
+            return;
+        }
+        Spot s=session.seen;
+        Strategy.Result r=session.result;
+        if (s==null || r==null) {
+            text(output,s==null?"Reading the table…":"Calculating equity…",16,DIM,false);
+            return;
+        }
+        StringBuilder cards=new StringBuilder();
+        for (int i=0;i<s.cards.length;i++) {
+            if (i==2) cards.append("   /   ");
+            cards.append(Cards.display(s.cards[i])).append(" ");
+        }
+        text(output,"OCR   ·   "+cards,13,DIM,true);
+        space(output,8);
+        LinearLayout title=group(output,true,0);
+        stretch(text(title,r.action,27,MINT,true));
+        text(title,Cards.hand(s.cards),15,INK,true);
+        space(output,10);
+        LinearLayout stats=group(output,true,0);
+        metric(stats,"Equity",percent(r.equity));
+        metric(stats,r.bubble?"ICM price":"Need to call",s.call>0?percent(r.threshold):"Free");
+        metric(stats,"Opponents",""+s.opponents);
+        space(output,10);
+        String why;
+        if (r.action.equals("Fold")) why="Your estimated share doesn’t cover the call.";
+        else if (r.action.equals(s.aggressive())) why="Adding "+Spot.bb(s.wager())+" BB gives the highest estimated return.";
+        else if (s.call>0) why="Calling clears the price. Raising adds no estimated value.";
+        else why="See the next card for free. Betting doesn’t improve your estimate.";
+        if (s.call==s.behind && r.action.equals("Call")) why="The estimated return covers the all-in call.";
+        if (s.cards.length==7 && r.action.equals("Check")) why="Take the showdown. Betting doesn’t improve your estimate.";
+        text(output,why,14,INK,false);
+        space(output,12);
+        if (s.call>0) ev("Fold",0,r.action.equals("Fold"));
+        ev(s.passive(),r.passiveEV,r.action.equals(s.passive()));
+        if (s.wager()>s.call) ev(s.aggressive()+"  +"+Spot.bb(s.wager()),r.raiseEV,r.action.equals(s.aggressive()));
+        String model=r.exactRiver?"All river combos":s.cards.length==2 && s.opponents==1 && !r.bubble?
+                "GTOpen equity table":"16,000 samples";
+        text(output,model+(r.bubble?"   ·   Bubble ICM\n4 left · payouts 50/30/20 · pp of prize pool":
+                "   ·   Estimated chip EV\nNo future bets or ICM. Not a GTO solve."),12,DIM,false);
+        space(output,10);
+        LinearLayout ranges=group(output,true,0);
+        for (Strategy.Range range:Strategy.Range.values()) {
+            String name=switch (range) {case WIDE -> "Wide"; case STANDARD -> "Standard"; case TIGHT -> "Tight";};
+            button(ranges,name,session.range==range,()->{
+                session.range=range;
+                session.calculate();
+            });
+        }
+    }
+
+    private void split() {
+        try {
+            startActivity(new Intent(this,TableActivity.class).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT));
+        } catch (ActivityNotFoundException | SecurityException e) {
+            message("Split view","Open the unfolded phone’s Multi-Window menu and choose split screen. The inline table also works in one pane.");
+        }
+    }
+    private void depth() {
+        int[] values={8,12,20,30,50,100};
+        String[] labels=new String[values.length];
+        for (int i=0;i<values.length;i++) labels[i]=values[i]+" BB";
+        new AlertDialog.Builder(this).setTitle("Deal at effective depth")
+                .setItems(labels,(d,i)->{session.depth=values[i];session.deal();}).show();
+    }
+    private void message(String title,String body) {
+        new AlertDialog.Builder(this).setTitle(title).setMessage(body).setPositiveButton("OK",null).show();
+    }
+    private void explain() {
+        message("Tournament practice",
+                "Unfold your phone for side-by-side coaching. Split table opens a separate window. If it opens full screen, use Multi-Window or Recents to put GTOpen Coach alongside GTOpen Table.\n\n"+
+                "The app reads only its own card row. It compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
+                "Wide uses all starting hands. Standard and Tight favour stronger hands. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+
+                "Bubble ICM models four left, three paid 50/30/20. It shows the estimated change in your prize share in percentage points (pp). ICM price assumes no ties. Chip EV ignores payouts. Neither models future betting, side pots, bounties or re-raises.\n\n"+
+                "After closing GGPoker, open a completed PokerCraft tournament hand history (.txt or .zip). Step through Hero’s decisions. Names and files stay on your phone.");
+    }
+    private void openHistory() {
+        if (session.loading) return;
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE);
+        startActivityForResult(intent,OPEN_HISTORY);
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data) {
+        super.onActivityResult(request,result,data);
+        if (request!=OPEN_HISTORY || result!=RESULT_OK || data==null || data.getData()==null) return;
+        Uri uri=data.getData();
+        session.loading=true;
+        changed();
+        session.worker.execute(()->{
+            try (InputStream in=getContentResolver().openInputStream(uri)) {
+                if (in==null) throw new IOException();
+                History loaded=new History(in);
+                session.main.post(()->{
+                    session.loading=false;
+                    if (!loaded.hands.isEmpty()) session.file=loaded;
+                    session.refresh();
+                    if (isDestroyed() || isFinishing()) return;
+                    if (loaded.hands.isEmpty()) {
+                        message("No playable decisions","Choose an English PokerCraft no-limit Hold’em tournament history with Hero cards, betting actions and a completed summary.");
+                    } else {
+                        pickHand();
+                    }
+                });
+            } catch (IOException | RuntimeException e) {
+                session.main.post(()->{
+                    session.loading=false;
+                    session.refresh();
+                    if (isDestroyed() || isFinishing()) return;
+                    message("Couldn’t read that file","Choose a text history or ZIP of text files under 12 MB.");
+                });
+            }
+        });
+    }
+    private void pickHand() {
+        History file=session.file;
+        String[] items=new String[file.hands.size()];
+        for (int i=0;i<items.length;i++) {
+            History.Hand hand=file.hands.get(i);
+            items[i]="#"+hand.id+"   ·   "+Cards.hand(hand.decisions.get(0).cards)+"   ·   "+hand.decisions.size()+" decisions";
+        }
+        new AlertDialog.Builder(this).setTitle(items.length+" hands  ·  "+file.skipped+" skipped")
+                .setItems(items,(d,i)->session.load(file.hands.get(i))).show();
+    }
+}
