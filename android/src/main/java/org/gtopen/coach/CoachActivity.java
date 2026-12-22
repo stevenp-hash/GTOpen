@@ -39,6 +39,9 @@ public final class CoachActivity extends Pane {
         button(group(controls,true,0),board?"Explore this texture":"Positions & board textures",true,
                 ()->startActivity(new Intent(this,TextureActivity.class).putExtra("board",board)));
         space(controls,8);
+        button(group(controls,true,0),"Three-player pots  ·  BTN vs SB vs BB",false,
+                ()->startActivity(new Intent(this,ThreeActivity.class)));
+        space(controls,8);
         LinearLayout solver=group(controls,true,0);
         button(solver,"Open GTOpen solver",true,()->startActivity(new Intent(this,SolverActivity.class)));
         if (!session.replaying() && session.spot.cards.length>=5 && session.ending()==null) {
@@ -66,6 +69,11 @@ public final class CoachActivity extends Pane {
         if (session.file!=null) button(review,"Hands ("+session.file.hands.size()+")",false,this::pickHand);
         button(review,"How it works",false,this::explain);
         space(controls,12);
+        text(controls,"70 tournament packs included  ·  Offline",13,MINT,true);
+        space(controls,6);
+        button(group(controls,true,0),session.updateButton(),false,session::updates);
+        if (session.updateMessage!=null) text(controls,session.updateMessage,13,DIM,false);
+        space(controls,10);
         text(controls,"Import completed PokerCraft hands after closing GGPoker. Hand histories stay on this device.",12,DIM,false);
         scroll.scrollTo(0,0);
     }
@@ -198,7 +206,7 @@ public final class CoachActivity extends Pane {
     private void explain() {
         message("Tournament practice",
                 "Unfold your phone for side-by-side coaching. Split table opens a separate window. If it opens full screen, use Multi-Window or Recents to put GTOpen Coach alongside GTOpen Table.\n\n"+
-                "Open Positions & board textures to choose an opener, responder, stack and pot type. Use Download to save an extra study pack for offline use. Practise this spot deals an example for the selected decision. Exit spot returns to random hands.\n\n"+
+                "Open Positions & board textures to choose an opener, responder, stack and pot type. All 70 packs are included. Check GitHub for updates compares the catalogue. Tap Update to fetch only the changed packs. Practise this spot deals an example for the selected decision. Exit spot returns to random hands.\n\n"+
                 "The app reads only its own card row. Raise to 2.2 BB in Chip EV practice for automatic lookup of installed textures. Percentages average solved hands of the same type. Blockers and kickers can change the exact play.\n\n"+
                 "The separate EV estimate compares checking or calling with one bet or raise size and folding when facing a bet. + means chips added now.\n\n"+
                 "Wide uses all starting hands. Standard and Tight favour stronger hands. The practice opponent calls raises. Replay responses are estimates based on the board, hand strength and price.\n\n"+

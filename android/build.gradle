@@ -52,6 +52,7 @@ def nativeServer = tasks.register('nativeServer', Exec) {
         copy { from out; into nativeDir.get().dir(abi); rename { 'libgtopen.so' } }
     }
 }
+def compactDir = layout.buildDirectory.dir('generated/study-data')
 android {
     namespace 'org.gtopen.coach'
     compileSdk 36
@@ -59,8 +60,8 @@ android {
         applicationId 'org.gtopen.coach'
         minSdk 29
         targetSdk 36
-        versionCode 4
-        versionName '4.0'
+        versionCode 5
+        versionName '5.0'
         ndk { abiFilters abi }
         testInstrumentationRunner 'org.gtopen.coach.SolverSmoke'
     }
@@ -68,7 +69,7 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    sourceSets.main.assets.srcDir(assetsDir)
+    sourceSets.main.assets.setSrcDirs([assetsDir, compactDir, 'study'])
     sourceSets.main.jniLibs.srcDir(nativeDir)
     packaging.jniLibs {
         useLegacyPackaging = true
@@ -90,10 +91,22 @@ tasks.named('preBuild') {
 
 tasks.register('compileChecks', JavaCompile) {
     source fileTree('src/main/java') { include '**/core/*.java' }, fileTree('checks') { include '**/*.java' }
+    source 'tools/BundlePacks.java'
     classpath = files()
     destinationDirectory = layout.buildDirectory.dir('checks')
     options.encoding = 'UTF-8'
 }
+def compactPacks = tasks.register('compactPacks', JavaExec) {
+    dependsOn 'compileChecks'
+    classpath = files(tasks.named('compileChecks'))
+    mainClass = 'org.gtopen.coach.core.BundlePacks'
+    inputs.dir 'packs/v1'
+    inputs.dir 'src/main/assets/textures'
+    outputs.dir compactDir
+    args 'packs/v1', 'src/main/assets/textures', compactDir.get().asFile
+    jvmArgs '-Xmx768m'
+}
+tasks.named('preBuild') { dependsOn compactPacks }
 tasks.register('coachChecks', JavaExec) {
     dependsOn 'compileChecks'
     classpath = files(tasks.named('compileChecks'))

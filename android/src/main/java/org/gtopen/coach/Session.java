@@ -2,8 +2,8 @@ package org.gtopen.coach;
 
 import android.app.Application;
 import android.os.*;
-import java.io.IOException;
-import java.io.File;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import org.gtopen.coach.core.*;
@@ -15,8 +15,8 @@ public final class Session extends Application {
     final ExecutorService worker=Executors.newSingleThreadExecutor();
     final ExecutorService network=Executors.newSingleThreadExecutor();
     PackStore packs;
-    volatile String transfer;
-    String transferError, failedId;
+    String transfer, updateMessage;
+    private List<String> pending=Collections.emptyList();
     Scenario training;
     private TextureBook.Group initial;
     private int startLine, startRole;
@@ -44,42 +44,82 @@ public final class Session extends Application {
         String key=(game.bundled?"local":game.id)+"/"+name;
         TextureBook page=books.get(key);
         if (page==null) {
-            page=game.bundled ? new TextureBook(getAssets().open("textures/"+name)) : packs.read(game.id,name);
+            page=game.bundled ? new TextureBook(new ByteArrayInputStream(
+                    TextureCodec.read(getAssets().open("textures/"+name)))) : packs.read(game.id,name);
             if (books.size()>=6) books.remove(books.keySet().iterator().next());
             books.put(key,page);
         }
         return page;
     }
-    void invalidate(Scenario game) {
-        worker.execute(()->books.keySet().removeIf(k->k.startsWith(game.id+"/")));
+    String updateButton() {
+        if (transfer!=null) return transfer;
+        return pending.isEmpty()?"Check GitHub for updates":"Update "+pending.size()+" pack"+(pending.size()==1?"":"s");
     }
-    void transfer(Scenario game,boolean remove) {
-        if (transfer!=null || game.bundled) return;
-        transfer=game.id;
-        transferError=failedId=null;
+    void updates() {
+        if (transfer!=null) return;
+        List<String> installing=pending;
+        transfer=installing.isEmpty()?"Checking GitHub…":"Updating study packs…";
+        updateMessage=null;
         refresh();
         network.execute(()->{
-            boolean success=false;
+            List<String> changes=new ArrayList<>();
+            String message;
+            int replaced=0;
             try {
-                if (remove) packs.remove(game.id);
-                else {
+                if (installing.isEmpty()) {
                     packs.refresh();
-                    packs.download(game.id);
+                    long total=0;
+                    try (BufferedReader in=new BufferedReader(new InputStreamReader(
+                            getAssets().open("packs/index.tsv"),StandardCharsets.UTF_8))) {
+                        for (String row;(row=in.readLine())!=null;) {
+                            String id=row.split("\t")[0];
+                            if (packs.hasUpdate(id)) {
+                                changes.add(id);
+                                total+=packs.bytes(id);
+                            }
+                        }
+                    }
+                    message=changes.isEmpty()?"All 70 packs are up to date.":
+                            "Updates available · "+((total+1023)/1024)+" KB";
+                } else {
+                    for (String id:installing) {
+                        packs.download(id);
+                        replaced++;
+                    }
+                    message="Study packs updated. Ready offline.";
                 }
-                success=true;
             } catch (IOException | SecurityException ignored) {
-                // Existing packs stay usable if an update fails.
+                changes.clear();
+                message="Couldn’t finish updating. Your offline library is available. Try again later.";
             }
-            invalidate(game);
-            boolean completed=success;
+            boolean changed=replaced>0;
+            if (changed) worker.execute(books::clear);
+            String status=message;
             main.post(()->{
                 transfer=null;
-                if (!completed) {
-                    failedId=game.id;
-                    transferError=remove?"Couldn’t remove this pack.":"Download failed. Check your connection and free space, then retry.";
-                }
+                pending=changes;
+                updateMessage=status;
                 refresh();
-                if (seen!=null && game().id.equals(game.id) && !game().bundled) calculate();
+                if (changed && seen!=null && !game().bundled) calculate();
+            });
+        });
+    }
+    void restore(Scenario selected) {
+        if (transfer!=null || selected.bundled) return;
+        transfer="Restoring included pack…";
+        pending=Collections.emptyList();
+        refresh();
+        network.execute(()->{
+            boolean restored=false;
+            try { packs.remove(selected.id); restored=true; }
+            catch (IOException ignored) { }
+            boolean success=restored;
+            worker.execute(books::clear);
+            main.post(()->{
+                transfer=null;
+                updateMessage=success?"Included pack restored.":"Couldn’t restore this pack.";
+                refresh();
+                if (success && seen!=null && game().id.equals(selected.id)) calculate();
             });
         });
     }
@@ -89,7 +129,8 @@ public final class Session extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
-        packs=new PackStore(new File(getFilesDir(),"packs-v1"));
+        packs=PackStore.withCompactAssets(new File(getFilesDir(),"packs-v1"),
+                name->getAssets().open("packs/"+name));
         deal();
     }
     boolean practise(Scenario game,int path,int role,TextureBook.Group group) {
@@ -183,7 +224,7 @@ public final class Session extends Application {
         Bubble icm=practice && bubble ? new Bubble(input,depth) : null;
         thinking=worker.submit(()->{
             try {
-                if (lookup && (game.bundled || packs.cached(game.id))) {
+                if (lookup) {
                     TextureBook.Group group=book(game,input.cards.length-2,path,role).find(input.cards);
                     if (group!=null && group.mixes.containsKey(Texture.holding(input.cards))) {
                         main.post(()->{

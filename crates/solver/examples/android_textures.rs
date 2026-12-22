@@ -9,6 +9,8 @@ use std::{
     sync::Arc,
     time::Instant,
 };
+#[path = "android/accelerator.rs"]
+mod accelerator;
 
 // Fixed practice ranges, not claims about field frequencies.
 const BTN: &str =
@@ -125,18 +127,19 @@ fn main() -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let depth: u8 = args[1].parse().unwrap();
     let iterations: u32 = args[2].parse().unwrap();
-    let (pot, paid, oop, ip, flops) = if args[3] == "--pack" {
-        assert!(args.len() >= 9);
-        (
-            args[4].parse::<f64>().unwrap(),
-            args[5].parse::<f64>().unwrap(),
-            args[6].as_str(),
-            args[7].as_str(),
-            &args[8..],
-        )
-    } else {
-        (5.9, 2.2, BB, BTN, &args[3..])
-    };
+    let (pot, paid, oop, ip, flops) =
+        if matches!(args[3].as_str(), "--pack" | "--ranges" | "--verify-gpu") {
+            assert!(args.len() >= 9);
+            (
+                args[4].parse::<f64>().unwrap(),
+                args[5].parse::<f64>().unwrap(),
+                args[6].as_str(),
+                args[7].as_str(),
+                &args[8..],
+            )
+        } else {
+            (5.9, 2.2, BB, BTN, &args[3..])
+        };
     assert!(iterations > 0 && pot > 0.0 && paid > 0.0 && paid < depth as f64);
     let size = || StreetSizing {
         bet: parse_sizes("50").unwrap(),
@@ -163,6 +166,10 @@ fn main() -> io::Result<()> {
         })
         .unwrap();
         assert_eq!(spot.board.len(), 3);
+        if args[3] == "--ranges" {
+            accelerator::ranges(&spot, &dir.join(format!("{board}.ranges")))?;
+            continue;
+        }
         let file = dir.join(format!("{depth}-{board}.raw"));
         let mut s = Solver::new(Arc::new(spot));
         eprintln!(
@@ -171,10 +178,14 @@ fn main() -> io::Result<()> {
             s.spot.hands[0].len(),
             s.spot.hands[1].len()
         );
-        for _ in 0..iterations {
-            s.iterate();
+        if args[3] == "--verify-gpu" {
+            accelerator::import(&mut s, dir, board)?;
+        } else {
+            for _ in 0..iterations {
+                s.iterate();
+            }
+            s.ensure_symmetric();
         }
-        s.ensure_symmetric();
         let gap = (s.exploitability() / pot * 100.0) as f32;
         eprintln!(
             "Solved {board} in {:.2}s, {iterations} iterations, exploitability {gap:.3}% pot",

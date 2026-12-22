@@ -109,11 +109,15 @@ abstract class Pane extends Activity implements Session.Listener {
         text(col,value,16,INK,true);
     }
     void frequencies(LinearLayout parent,TextureBook.Mix mix,String first,String second,boolean focus) {
-        int pct=mix.percent();
         LinearLayout box=group(parent,false,focus ? FELT : 0);
         String title=mix.holding.equals("*") ? "Whole range" : mix.holding;
         text(box,title,15,focus?MINT:INK,true);
         space(box,5);
+        mixBar(box,mix.permille,first,second);
+        space(parent,12);
+    }
+    void mixBar(LinearLayout box,int permille,String first,String second) {
+        int pct=(permille+5)/10;
         LinearLayout bar=group(box,true,0);
         if (pct>0) {
             View active=new View(this);
@@ -129,7 +133,6 @@ abstract class Pane extends Activity implements Session.Listener {
         LinearLayout legend=group(box,true,0);
         stretch(text(legend,second+"  "+pct+"%",13,MINT,true));
         text(legend,first+"  "+(100-pct)+"%",13,DIM,true);
-        space(parent,12);
     }
     void table(LinearLayout body) {
         Spot s=session.spot;

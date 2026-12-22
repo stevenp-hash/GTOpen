@@ -12,6 +12,7 @@
             </intent-filter>
         </activity>
         <activity android:name=".TextureActivity" android:exported="false" android:label="Board textures"/>
+        <activity android:name=".ThreeActivity" android:exported="false" android:label="Three-player pots"/>
         <activity android:name=".SolverActivity" android:exported="false" android:label="GTOpen Solver"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"/>
         <activity android:name=".TableActivity" android:label="GTOpen Table"

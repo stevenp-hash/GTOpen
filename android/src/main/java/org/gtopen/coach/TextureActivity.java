@@ -12,8 +12,7 @@ public final class TextureActivity extends Pane {
     private int n=3, line, role=TextureBook.BTN_CHECKED, generation;
     private String wanted, focus;
     private Scenario game;
-    private boolean missing;
-    private long size;
+    private boolean installed;
     private List<TextureBook.Group> page=Collections.emptyList();
     private int selected;
     private boolean failed, reference;
@@ -59,25 +58,16 @@ public final class TextureActivity extends Pane {
     @Override public void changed() {
         int current=++generation, street=n, path=line, decision=role;
         Scenario spot=game;
-        failed=missing=false;
+        failed=installed=false;
         page=Collections.emptyList();
         render();
-        if (!game.bundled && game.id.equals(session.transfer)) return;
         session.worker.execute(()->{
             try {
-                if (!spot.bundled && !session.packs.cached(spot.id)) {
-                    long bytes=session.packs.bytes(spot.id);
-                    session.main.post(()->{
-                        if (generation!=current || isDestroyed()) return;
-                        size=bytes;
-                        missing=true;
-                        render();
-                    });
-                    return;
-                }
+                boolean downloaded=!spot.bundled && session.packs.cached(spot.id);
                 List<TextureBook.Group> results=session.book(spot,street,path,decision).groups();
                 session.main.post(()->{
                     if (generation!=current || isDestroyed()) return;
+                    installed=downloaded;
                     page=results;
                     selected=wanted==null ? 0 : -1;
                     for (int i=0;i<page.size();i++) if (page.get(i).label().equals(wanted)) selected=i;
@@ -117,30 +107,11 @@ public final class TextureActivity extends Pane {
     }
     private void manage() {
         Scenario chosen=game;
-        new AlertDialog.Builder(this).setTitle("Offline study pack")
-                .setMessage(chosen.model()+" · "+chosen.solvedDepth+" BB\n\nThis file is shared across matching positions. Removing it will require a new download for those spots.")
-                .setPositiveButton("Update",(d,i)->session.transfer(chosen,false))
-                .setNeutralButton("Remove",(d,i)->session.transfer(chosen,true))
+        new AlertDialog.Builder(this).setTitle("Restore this pack?")
+                .setMessage(chosen.model()+" · "+chosen.solvedDepth+" BB\n\nThis removes the downloaded copy for all matching positions. The included version stays available offline.")
+                .setPositiveButton("Restore included version",(d,i)->session.restore(chosen))
                 .setNegativeButton("Cancel",null).show();
     }
-    private void downloadPanel(LinearLayout results) {
-        LinearLayout state=group(results,false,SURFACE);
-        if (!game.bundled && game.id.equals(session.transfer)) {
-            text(state,"Updating study pack…",16,MINT,true);
-        } else if (!game.bundled && (failed || missing)) {
-            text(state,failed?"This table needs a new download.":"Save this matchup for offline study",16,INK,true);
-            space(state,8);
-            text(state,"One pack includes both players and all three streets. Downloads come from GitHub. Your cards and hand histories stay on the phone.",13,DIM,false);
-            space(state,10);
-            if (session.transfer==null) {
-                String amount=size>0 && missing ? "  ·  "+((size+1023)/1024)+" KB":"";
-                button(group(state,true,0),"Download pack"+amount,true,()->session.transfer(game,false));
-            } else text(state,"Another pack is downloading…",13,DIM,false);
-        } else text(state,failed?"Couldn’t open the bundled table. Reinstall the APK.":"Loading textures…",15,DIM,false);
-        space(state,10);
-        button(group(state,true,0),"Back to coach",false,this::finish);
-    }
-
     private void select(int pos) {
         selected=(pos+page.size())%page.size();
         wanted=page.get(selected).label();
@@ -223,10 +194,13 @@ public final class TextureActivity extends Pane {
         space(controls,8);
         button(group(controls,true,0),game.role(role)+"  ▾",false,this::chooseRole);
         space(controls,12);
-        if (!game.bundled && game.id.equals(session.failedId)) text(controls,session.transferError,14,GOLD,false);
-        if (page.isEmpty()) { downloadPanel(results); return; }
-        if (!game.bundled && session.transfer==null) {
-            button(group(controls,true,0),"Saved offline  ·  Manage pack",false,this::manage);
+        if (page.isEmpty()) {
+            text(results,failed?"Couldn’t open this table. Check the installation.":"Loading textures…",15,DIM,false);
+            if (failed) button(group(results,true,0),"Back to coach",false,this::finish);
+            return;
+        }
+        if (installed && session.transfer==null) {
+            button(group(controls,true,0),"Downloaded copy  ·  Restore original",false,this::manage);
             space(controls,8);
         }
         if (selected<0) {

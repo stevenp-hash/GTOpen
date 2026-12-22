@@ -149,5 +149,7 @@ public final class Checks {
         StudyDealChecks.run();
         ScenarioChecks.run();
         PackStoreChecks.run();
+        TextureCodecChecks.run();
+        ThreeChecks.run();
     }
 }

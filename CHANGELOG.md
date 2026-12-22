@@ -2,6 +2,12 @@
 
 What changed in GTOpen, newest first, in plain words. The version you are running shows at the right end of the app's top bar.
 
+## 1.68.0 - 2026-12-22
+
+- Start Android study offline with all 70 tournament packs included. The app checks GitHub for updates only when asked. A compact binary format preserves every saved frequency.
+- Study three-player button versus both blinds examples with separate action histories for each seat.
+- Generate Android study packs faster on a PC with a supported Radeon GPU. GTOpen checks each heads-up result before saving it.
+
 ## 1.67.0 - 2026-12-22
 
 - Download tournament study packs for all 36 heads-up position pairs at a nine-handed table. Explore single-raised and three-bet pots at six stack settings and practise either seat offline. Positions with similar ranges share packs.
